@@ -1,0 +1,5 @@
+{
+  "app_key": "PASTE_YOUR_SCHWAB_APP_KEY_HERE",
+  "app_secret": "PASTE_YOUR_SCHWAB_APP_SECRET_HERE",
+  "callback_url": "https://127.0.0.1:8182"
+}

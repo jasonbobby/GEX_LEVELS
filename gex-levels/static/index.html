@@ -1,0 +1,1312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GEX Levels</title>
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/static/lightweight-charts.standalone.production.js"></script>
+<script src="/static/indicators.js"></script>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #161a21; --line: #262b35; --text: #d7dbe3; --muted: #7d8594;
+    --neg: #aa5aff; --pos: #22d3ee; --flip: #facc15; --up: #22c55e; --down: #ef4444; --vwap: #f59e0b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.4 "Segoe UI", system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header, .toolbar { display: flex; align-items: center; gap: 8px; padding: 7px 14px;
+    background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .toolbar { padding: 5px 14px; gap: 6px; }
+  header .brand { font-weight: 700; font-size: 15px; letter-spacing: .3px; margin-right: 6px; }
+  header .brand span { color: var(--pos); }
+  input, select, button { background: #0f1115; color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 5px 9px; font: inherit; }
+  input { width: 80px; text-transform: uppercase; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.sym.active, button.tf.active { border-color: var(--pos); color: var(--pos); }
+  button.tf { padding: 3px 9px; min-width: 38px; }
+  .sep { width: 1px; height: 20px; background: var(--line); margin: 0 6px; }
+  label.tg { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 1px solid var(--line);
+    border-radius: 6px; cursor: pointer; user-select: none; color: var(--muted); }
+  label.tg input { width: auto; margin: 0; accent-color: var(--pos); }
+  label.tg:has(input:checked) { color: var(--text); }
+  label.tg i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; }
+  .spacer { flex: 1; }
+  .status { color: var(--muted); font-size: 12px; }
+  .status .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--up); margin-right: 5px; vertical-align: 1px; }
+  #live { display: none; font-weight: 600; color: var(--up); margin-right: 10px; }
+  .stats { display: flex; gap: 8px; padding: 8px 14px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+  .chip { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+  .chip b { font-weight: 600; }
+  .chip .k { color: var(--muted); margin-right: 6px; }
+  .regime { font-weight: 600; }
+  .regime.neg { color: #fb923c; border-color: #7c2d12; }
+  .regime.pos { color: var(--up); border-color: #14532d; }
+  main { flex: 1; display: flex; min-height: 0; }
+  #left { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #chart { flex: 1; min-height: 0; position: relative; }
+  #histWrap { height: 130px; border-top: 1px solid var(--line); position: relative; display: none; }
+  body.showhist #histWrap { display: block; }
+  #hist { position: absolute; inset: 0; }
+  #histHead { position: absolute; top: 4px; left: 10px; z-index: 3; font-size: 11.5px; color: var(--muted); pointer-events: none; }
+  #histHead b { color: var(--text); }
+  #histHead .chg { margin-left: 14px; color: #fbbf24; }
+  body.heatmode #left { display: none; }
+  /* alerts */
+  #alertBtn.on { border-color: #fbbf24; color: #fbbf24; }
+  #alertPanel { display: none; position: absolute; right: 14px; top: 46px; z-index: 20; width: 330px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; padding: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+  #alertPanel.open { display: block; }
+  #alertPanel h4 { margin: 0 0 8px; font-size: 13px; }
+  #alertPanel label { display: flex; align-items: center; gap: 7px; padding: 3px 0; cursor: pointer; }
+  #alertPanel input { width: auto; margin: 0; accent-color: #fbbf24; }
+  #alertPanel .hint { color: var(--muted); font-size: 11.5px; margin-top: 8px; }
+  #alertLog { max-height: 160px; overflow: auto; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 6px; font-size: 12px; }
+  #alertLog div { padding: 2px 0; color: var(--muted); }
+  #alertLog div b { color: var(--text); font-weight: 600; }
+  #toasts { position: fixed; right: 16px; bottom: 40px; z-index: 30; display: flex; flex-direction: column; gap: 8px; }
+  .toast { background: #1f2430; border: 1px solid #fbbf24; border-left-width: 4px; border-radius: 6px; padding: 9px 12px;
+    min-width: 260px; box-shadow: 0 8px 24px rgba(0,0,0,.5); animation: tin .2s ease-out; }
+  .toast small { display: block; color: var(--muted); margin-top: 2px; }
+  @keyframes tin { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }
+  #legend { position: absolute; top: 6px; left: 10px; z-index: 3; pointer-events: none;
+    font: 12px Consolas, "Cascadia Mono", monospace; color: var(--muted); white-space: nowrap; }
+  #legend { background: rgba(15,17,21,.78); padding: 2px 6px; border-radius: 4px; }
+  #legend:empty { display: none; }
+  #legend b { color: var(--text); font-weight: 600; margin-right: 10px; }
+  #legend .up { color: var(--up); } #legend .dn { color: var(--down); }
+  /* indicators */
+  #indBtn.on { border-color: #38bdf8; color: #38bdf8; }
+  #indPanel { display: none; position: absolute; left: 14px; z-index: 20; width: 380px; max-height: 75vh; overflow: auto; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+  #indPanel.open { display: block; }
+  #indPanel h4 { margin: 8px 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  #indPanel h4:first-child { margin-top: 0; }
+  #indPanel .r { display: flex; align-items: center; gap: 7px; padding: 3px 0; }
+  #indPanel .r label { display: flex; align-items: center; gap: 7px; cursor: pointer; flex: 1; }
+  #indPanel input[type=checkbox] { width: auto; margin: 0; accent-color: #38bdf8; }
+  #indPanel input[type=number] { width: 52px; padding: 2px 4px; }
+  #indPanel select { padding: 2px 4px; }
+  #indPanel i.sw { display: inline-block; width: 14px; height: 3px; border-radius: 2px; }
+  #indPanel .hint { color: var(--muted); font-size: 11.5px; margin-top: 2px; line-height: 1.4; }
+  #indPanes { display: flex; flex-direction: column; }
+  .ipane { height: 110px; border-top: 1px solid var(--line); position: relative; }
+  .ipane .ph { position: absolute; top: 3px; left: 10px; z-index: 3; pointer-events: none; font: 11.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); white-space: nowrap; }
+  .ipane .ph b { color: var(--text); font-weight: 600; margin-right: 8px; }
+  .ipane .pc { position: absolute; inset: 0; }
+  #legend .il { margin-top: 3px; display: block; }
+  #side { width: 250px; border-left: 1px solid var(--line); position: relative; }
+  #side canvas { position: absolute; inset: 0; }
+  #side .title { position: absolute; top: 6px; left: 10px; color: var(--muted); font-size: 11px; z-index: 2; }
+  body.noside #side { display: none; }
+  #heat { display: none; flex: 1; overflow: auto; }
+  #heat table { border-collapse: collapse; font: 12px/1 Consolas, "Cascadia Mono", monospace; }
+  #heat th, #heat td { padding: 5px 10px; text-align: right; border-bottom: 1px solid #1c2029; white-space: nowrap; }
+  #heat thead tr:first-child th { position: sticky; top: 0; }
+  #heat thead tr:nth-child(2) td, #heat thead tr:nth-child(2) th { position: sticky; top: 25px; z-index: 1; }
+  #heat thead th { background: var(--panel); color: var(--muted); z-index: 1; }
+  #heat td.k { position: sticky; left: 0; background: var(--panel); color: var(--text); font-weight: 600; }
+  #heat tr.spot td.k { color: #facc15; }
+  body.heatmode #chart, body.heatmode #side, body.heatmode .toolbar { display: none; }
+  body.heatmode #heat { display: block; }
+  /* scanner */
+  #scan { display: none; flex: 1; overflow: auto; padding: 10px 14px; }
+  body.scanmode #scan { display: block; }
+  body.scanmode #left, body.scanmode #side, body.scanmode #heat, body.scanmode .toolbar, body.scanmode .stats { display: none !important; }
+  #scanBar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  #watch { width: 560px; text-transform: uppercase; }
+  #scanTbl { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  #scanTbl th { text-align: right; color: var(--muted); font-weight: 600; padding: 7px 10px; border-bottom: 1px solid var(--line);
+    cursor: pointer; position: sticky; top: 0; background: var(--bg); white-space: nowrap; user-select: none; }
+  #scanTbl th:first-child, #scanTbl td:first-child { text-align: left; }
+  #scanTbl td { text-align: right; padding: 7px 10px; border-bottom: 1px solid #1c2029; white-space: nowrap; }
+  #scanTbl tbody tr { cursor: pointer; }
+  #scanTbl tbody tr:hover { background: #161a21; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11.5px; font-weight: 600; }
+  .pill.neg { background: rgba(170,90,255,.18); color: #c4a1ff; } .pill.pos { background: rgba(34,211,238,.15); color: #67e8f9; }
+  .emBar { display: inline-block; width: 80px; height: 6px; background: #262b35; border-radius: 3px; position: relative; vertical-align: middle; }
+  .emBar i { position: absolute; top: -3px; width: 3px; height: 12px; background: #fbbf24; border-radius: 1px; }
+  .dim { color: var(--muted); }
+  /* export modal */
+  #expModal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 40; align-items: center; justify-content: center; }
+  #expModal.open { display: flex; }
+  #expBox { width: min(900px, 92vw); max-height: 88vh; display: flex; flex-direction: column; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 10px; padding: 14px; gap: 10px; }
+  #expBox textarea { flex: 1; min-height: 380px; width: 100%; background: #0b0d11; color: #cbd5e1; border: 1px solid var(--line);
+    border-radius: 6px; padding: 10px; font: 12px/1.45 Consolas, "Cascadia Mono", monospace; resize: vertical; }
+  #expBox .row { display: flex; gap: 8px; align-items: center; }
+  #expBox .tab.active { border-color: var(--pos); color: var(--pos); }
+  #expHelp { color: var(--muted); font-size: 12px; }
+  /* trade view */
+  #trade { display: none; flex: 1; overflow: auto; padding: 10px 14px; }
+  body.trademode #trade { display: block; }
+  body.trademode #left, body.trademode #side, body.trademode #heat, body.trademode #scan, body.trademode .toolbar, body.trademode .stats { display: none !important; }
+  #tCards, .tcardrow { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .tcard { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; min-width: 230px; flex: 1; }
+  .tcard .k { color: var(--muted); font-size: 11.5px; }
+  .tcard .v { font-size: 18px; font-weight: 700; margin: 2px 0; }
+  .tcard .s { color: var(--muted); font-size: 11.5px; }
+  #tTop { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  #tTabs button.active { border-color: var(--pos); color: var(--pos); }
+  .pform { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+  .pform label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+  .pform input[type=number] { width: 90px; text-transform: none; }
+  .seg { display: inline-flex; }
+  .seg button { border-radius: 0; } .seg button:first-child { border-radius: 6px 0 0 6px; } .seg button:last-child { border-radius: 0 6px 6px 0; }
+  .seg button.active.up { border-color: #22c55e; color: #22c55e; } .seg button.active.dn { border-color: #ef4444; color: #ef4444; }
+  .ttbl { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  .ttbl th { color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap;
+    position: sticky; top: -10px; background: var(--bg); cursor: pointer; user-select: none; z-index: 2; }
+  .ttbl td { padding: 6px 8px; border-bottom: 1px solid #1c2029; text-align: right; white-space: nowrap; }
+  .ttbl th:first-child, .ttbl td:first-child { text-align: left; }
+  .ttbl tr.poor td { opacity: .55; }
+  .lq { padding: 1px 6px; border-radius: 8px; font-size: 11px; }
+  .lq.good { background: rgba(34,197,94,.15); color: #4ade80; } .lq.ok { background: rgba(251,191,36,.15); color: #fbbf24; } .lq.poor { background: rgba(239,68,68,.15); color: #f87171; }
+  button.cp { padding: 2px 8px; font-size: 11.5px; font-family: Consolas, monospace; }
+  .sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(500px, 1fr)); gap: 12px; }
+  .scard { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .scard.fit { border-color: #14532d; }
+  .shead { display: flex; justify-content: space-between; align-items: center; }
+  .legs { border-collapse: collapse; font-size: 12px; } .legs td { padding: 2px 8px 2px 0; }
+  .snums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 12px; font-size: 12.5px; }
+  .snums .k { color: var(--muted); margin-right: 6px; }
+  .payoff { width: 100%; height: auto; background: #0b0d11; border-radius: 6px; }
+  .fbar { display: inline-block; height: 9px; border-radius: 2px; vertical-align: middle; }
+  .res { padding: 1px 7px; border-radius: 8px; font-size: 11px; font-weight: 600; }
+  .res.held { background: rgba(34,197,94,.15); color: #4ade80; } .res.broke { background: rgba(239,68,68,.15); color: #f87171; }
+  .res.untouched, .res.nodata { background: rgba(125,133,148,.15); color: #9aa3b2; }
+  .daybox { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; padding: 6px 10px; }
+  .daybox summary { cursor: pointer; }
+  .warn { background: rgba(239,68,68,.12); border: 1px solid #7f1d1d; color: #fecaca; border-radius: 6px; padding: 6px 9px; font-size: 12px; }
+  .warn.soft { background: rgba(251,191,36,.10); border-color: #78350f; color: #fde68a; }
+  .tosline { display: flex; gap: 8px; align-items: center; } .tosline code { flex: 1; font-size: 11.5px; color: #cbd5e1; background: #0b0d11; padding: 5px 8px; border-radius: 5px; }
+  .chain td.q { cursor: pointer; } .chain td.q:hover { outline: 1px solid var(--pos); }
+  .chain td.itm { background: rgba(255,255,255,.025); } .chain td.thin { opacity: .4; }
+  .chain td.k { text-align: center; min-width: 120px; }
+  .chain tr.atm td { border-top: 1px solid #facc15; border-bottom: 1px solid #facc15; }
+  .tag { font-size: 9.5px; padding: 0 4px; border-radius: 4px; background: rgba(0,0,0,.45); color: #fde68a; margin-left: 3px; }
+  footer { padding: 5px 14px; color: var(--muted); font-size: 11.5px; border-top: 1px solid var(--line); }
+  #err { display: none; background: #3b0d0d; color: #fecaca; padding: 8px 14px; border-bottom: 1px solid #7f1d1d; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">GEX<span>Levels</span></div>
+  <button class="sym" data-s="QQQ">QQQ</button>
+  <button class="sym" data-s="SPY">SPY</button>
+  <button class="sym" data-s="SPX">SPX</button>
+  <button class="sym" data-s="IWM">IWM</button>
+  <input id="symIn" placeholder="Symbol" title="Any optionable symbol, press Enter">
+  <select id="days" title="Which expirations count toward GEX">
+    <option value="1">Next expiration</option>
+    <option value="7" selected>Next 7 days</option>
+    <option value="30">Next 30 days</option>
+    <option value="60">Next 60 days</option>
+  </select>
+  <select id="every" title="Auto refresh">
+    <option value="15">Refresh 15s</option>
+    <option value="30" selected>Refresh 30s</option>
+    <option value="60">Refresh 60s</option>
+    <option value="0">Manual</option>
+  </select>
+  <select id="gsrc" title="Gamma per contract">
+    <option value="schwab" selected>Gamma: Schwab</option>
+    <option value="model">Gamma: model</option>
+  </select>
+  <select id="dmodel" title="How dealer positions are estimated. Standard: dealers long every call, short every put (what most GEX sites show). Flow-adjusted: uses the bought/sold flow this app has recorded plus the next day's change in open interest.">
+    <option value="standard" selected>Dealers: standard</option>
+    <option value="flow">Dealers: flow</option>
+  </select>
+  <button id="viewBtn">Heatmap</button>
+  <button id="scanBtn">Scanner</button>
+  <button id="tradeBtn" title="Plan option trades from the GEX levels">Trade</button>
+  <button id="expBtn" title="Copy today's levels into thinkorswim or TradingView">Export levels</button>
+  <button id="refresh" title="Refresh now">↻</button>
+  <button id="alertBtn" title="Price alerts">🔔 Alerts</button>
+  <div class="spacer"></div>
+  <div class="status" id="live">● LIVE</div>
+  <div class="status" id="status">loading…</div>
+</header>
+<div id="alertPanel">
+  <h4>Alert me when price crosses…</h4>
+  <label><input type="checkbox" data-a="flip"> GEX flip</label>
+  <label><input type="checkbox" data-a="walls"> Put / Call wall</label>
+  <label><input type="checkbox" data-a="levels"> Top GEX levels</label>
+  <label><input type="checkbox" data-a="pd"> PDH / PDL</label>
+  <label><input type="checkbox" data-a="em"> Expected-move bands</label>
+  <h4 style="margin-top:10px">…or when positioning changes</h4>
+  <label><input type="checkbox" data-a="changes"> Wall moves / regime flips</label>
+  <h4 style="margin-top:10px">How</h4>
+  <label><input type="checkbox" data-a="sound"> Sound</label>
+  <label><input type="checkbox" data-a="desktop"> Desktop pop-up</label>
+  <div class="hint">Alerts work while this page is open (it can be in the background). Each level alerts at most once every 5 minutes.</div>
+  <div id="alertLog"></div>
+</div>
+<div id="toasts"></div>
+<div id="expModal"><div id="expBox">
+  <div class="row"><b style="font-size:14px">Export today's levels</b><div class="spacer"></div>
+    <button class="tab" data-f="thinkscript">thinkorswim</button><button class="tab" data-f="pine">TradingView</button>
+    <button id="expCopy">Copy</button><button id="expClose">✕</button></div>
+  <div id="expHelp"></div>
+  <textarea id="expText" readonly spellcheck="false"></textarea>
+</div></div>
+<div class="toolbar">
+  <button class="tf" data-tf="1m">1m</button>
+  <button class="tf" data-tf="5m">5m</button>
+  <button class="tf" data-tf="15m">15m</button>
+  <button class="tf" data-tf="30m">30m</button>
+  <button class="tf" data-tf="1h">1h</button>
+  <button class="tf" data-tf="4h">4h</button>
+  <button class="tf" data-tf="D">D</button>
+  <button class="tf" data-tf="W">W</button>
+  <button class="tf" data-tf="M">M</button>
+  <label class="tg" title="Pre-market (4:00 am ET) and after-hours (to 8:00 pm ET) candles on intraday charts, drawn in muted colors"><input type="checkbox" data-k="ext" checked><i style="background:#64748b"></i>Pre / post</label>
+  <div class="sep"></div>
+  <label class="tg"><input type="checkbox" data-k="levels" checked><i style="background:var(--neg)"></i>GEX levels</label>
+  <label class="tg"><input type="checkbox" data-k="walls" checked><i style="background:var(--pos)"></i>Walls</label>
+  <label class="tg"><input type="checkbox" data-k="flip" checked><i style="background:var(--flip)"></i>Flip</label>
+  <label class="tg"><input type="checkbox" data-k="pd" checked><i style="background:var(--up)"></i>PDH / PDL</label>
+  <label class="tg"><input type="checkbox" data-k="vwap" checked><i style="background:var(--vwap)"></i>VWAP</label>
+  <label class="tg"><input type="checkbox" data-k="volume" checked><i style="background:#4b5563"></i>Volume</label>
+  <label class="tg"><input type="checkbox" data-k="em" checked><i style="background:#e5e7eb"></i>Expected move</label>
+  <label class="tg" title="Where the nearest expiration may settle: gamma pin and max pain"><input type="checkbox" data-k="ce" checked><i style="background:#f472b6"></i>Close est.</label>
+  <label class="tg"><input type="checkbox" data-k="hist" checked><i style="background:#fbbf24"></i>GEX history</label>
+  <label class="tg" title="Also count half of today's option volume as new positions (open interest only updates overnight). An estimate."><input type="checkbox" data-k="volw"><i style="background:#fb923c"></i>Est. today</label>
+  <label class="tg" title="Show your option and stock positions (read-only)"><input type="checkbox" data-k="pos" checked><i style="background:#f97316"></i>My positions</label>
+  <label class="tg"><input type="checkbox" data-k="side" checked><i style="background:#9aa3b2"></i>GEX panel</label>
+  <div class="sep"></div>
+  <button id="indBtn" title="EMAs, Bollinger Bands, RSI, MACD, Squeeze and more">📈 Indicators</button>
+</div>
+<div id="indPanel"></div>
+<div id="err"></div>
+<div class="stats" id="stats"></div>
+<main>
+  <div id="left">
+    <div id="chart"><div id="legend"></div></div>
+    <div id="indPanes"></div>
+    <div id="histWrap"><div id="histHead"></div><div id="hist"></div></div>
+  </div>
+  <div id="heat"></div>
+  <div id="trade">
+    <div id="tCards"></div>
+    <div id="tTop"><div id="tTabs"><button data-t="planner">① Trade planner</button> <button data-t="spreads">② Spread builder</button> <button data-t="chain">③ Option chain</button>
+      <button data-t="positions">④ My positions</button> <button data-t="flow">⑤ Flow</button> <button data-t="levels">⑥ Level log</button></div>
+      <div class="spacer"></div><span class="dim" id="tStatus"></span></div>
+    <div id="tBody"></div>
+  </div>
+  <div id="scan">
+    <div id="scanBar">
+      <input id="watch" title="Comma-separated symbols">
+      <button id="watchSave">Scan</button>
+      <span class="dim" id="scanStatus"></span>
+    </div>
+    <table id="scanTbl"><thead><tr>
+      <th data-c="symbol">Symbol</th><th data-c="spot">Price</th><th data-c="netGEX">Net GEX</th><th data-c="regime">Regime</th>
+      <th data-c="flipPct">Flip (dist)</th><th data-c="callWallPct">Call wall (dist)</th><th data-c="putWallPct">Put wall (dist)</th>
+      <th data-c="topAbs">Top level</th><th data-c="emPct">EM day</th><th data-c="emPos">In EM range</th>
+      <th data-c="atmIV">ATM IV</th><th data-c="eventPct">⚡ Event</th><th data-c="hot">🔥</th>
+    </tr></thead><tbody></tbody></table>
+    <div class="dim" style="margin-top:10px">Click a row to open it on the chart. Distances are % from price. "In EM range" shows where price sits inside today's expected move (left = low band, right = high band). Refreshes every 60s while open.</div>
+  </div>
+  <div id="side"><div class="title">Net GEX by strike ($M per 1%)</div><canvas id="bars"></canvas></div>
+</main>
+<footer>
+  Purple = negative gamma (dealers chase moves) · Cyan = positive gamma (dealers dampen moves) · Yellow dashed = gamma flip ·
+  Orange = VWAP · Open interest updates once a day before the open. Not financial advice. · Charts: TradingView Lightweight Charts™
+</footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const NEG = "#aa5aff", POS = "#22d3ee", FLIP = "#facc15", VWAP = "#f59e0b";
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("gex." + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem("gex." + k, JSON.stringify(v)); } catch (e) {} },
+};
+let symbol = store.get("symbol", "QQQ");
+let tf = store.get("tf", "5m");
+let show = Object.assign({ levels: true, walls: true, flip: true, pd: true, vwap: true, volume: true, side: true, em: true, hist: true, volw: false, pos: true, ext: true, ce: true }, store.get("show", {}));
+let myPos = null, posTimer = null, vwapByTime = new Map(), lastVwap = null;
+let alertCfg = Object.assign({ flip: true, walls: true, levels: false, pd: true, em: true, changes: true, sound: true, desktop: false }, store.get("alerts", {}));
+let alertsOn = store.get("alertsOn", false);
+let prevSpot = null, prevData = null, lastFired = new Map(), alertLog = [];
+let timer = null, data = null, priceLines = [], es = null, liveCandle = null, liveBars = [], barsByTime = new Map();
+$("days").value = String(store.get("days", "7"));
+$("every").value = String(store.get("every", "30"));
+$("gsrc").value = store.get("gsrc", "schwab");
+$("dmodel").value = store.get("dmodel", "standard");
+
+// bars shown when a timeframe first loads (you can zoom/scroll after)
+const VISIBLE = { "1m": 390, "5m": 234, "15m": 182, "30m": 156, "1h": 140, "4h": 120, D: 180, W: 156, M: 120 };
+const INTRADAY = new Set(["1m", "5m", "15m", "30m", "1h", "4h"]);
+const tzShift = -new Date().getTimezoneOffset() * 60;   // show your local time on intraday charts
+const AXIS_W = 78;   // same price-axis width on every pane so the bars line up
+
+const chart = LightweightCharts.createChart($("chart"), {
+  layout: { background: { color: "#0f1115" }, textColor: "#9aa3b2", fontSize: 11 },
+  grid: { vertLines: { color: "#171b22" }, horzLines: { color: "#171b22" } },
+  rightPriceScale: { borderColor: "#262b35", scaleMargins: { top: 0.08, bottom: 0.12 }, minimumWidth: AXIS_W },
+  timeScale: { borderColor: "#262b35", timeVisible: true, secondsVisible: false, rightOffset: 6 },
+  crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+  autoSize: true,
+});
+const candles = chart.addCandlestickSeries({
+  upColor: "#22c55e", downColor: "#ef4444", borderVisible: false,
+  wickUpColor: "#22c55e", wickDownColor: "#ef4444",
+  // stretch the price axis so nearby GEX levels stay on screen (intraday only)
+  autoscaleInfoProvider: (orig) => {
+    const r = orig();
+    if (!r || !data || !INTRADAY.has(tf)) return r;
+    let lo = r.priceRange.minValue, hi = r.priceRange.maxValue;
+    const near = (p) => p != null && Math.abs(p / data.spot - 1) < 0.025;
+    levelPrices().filter(near).forEach((p) => { lo = Math.min(lo, p); hi = Math.max(hi, p); });
+    return { priceRange: { minValue: lo, maxValue: hi }, margins: r.margins };
+  },
+});
+const volume = chart.addHistogramSeries({ priceFormat: { type: "volume" }, priceScaleId: "vol", lastValueVisible: false, priceLineVisible: false });
+chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.86, bottom: 0 }, visible: false });
+const vwap = chart.addLineSeries({ color: VWAP, lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
+  crosshairMarkerVisible: false, title: "VWAP" });
+
+// ───────────────────────── indicators ─────────────────────────
+const IND_DEFAULT = {
+  ema: [{ on: true, n: 9 }, { on: true, n: 21 }, { on: true, n: 50 }, { on: true, n: 200 }],
+  bb: { on: false, n: 20, k: 2 }, kc: { on: false, n: 20, k: 1.5 },
+  vwb: { on: false, one: true, two: true }, or: { on: false, m: 15 },
+  rsi: { on: true, n: 14 }, macd: { on: false, f: 12, s: 26, g: 9 }, sqz: { on: true, n: 20 }, atr: { on: true, n: 14 },
+};
+function loadInd() {
+  const s = store.get("ind", {}), d = JSON.parse(JSON.stringify(IND_DEFAULT));
+  for (const k of Object.keys(d)) {
+    if (k === "ema") { if (Array.isArray(s.ema)) s.ema.slice(0, 4).forEach((e, i) => Object.assign(d.ema[i], e)); }
+    else if (s[k]) Object.assign(d[k], s[k]);
+  }
+  return d;
+}
+let ind = loadInd();
+const EMA_COL = ["#fde047", "#38bdf8", "#a78bfa", "#f87171"];
+const BB_COL = "#94a3b8", KC_COL = "#2dd4bf", CLEAR = "rgba(0,0,0,0)";
+const TF_MIN = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240 };
+const ovOpts = (color, extra) => Object.assign({ color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
+  crosshairMarkerVisible: false, autoscaleInfoProvider: () => null }, extra || {});
+const L_STYLE = LightweightCharts.LineStyle;
+const ov = {
+  ema: EMA_COL.map((c) => chart.addLineSeries(ovOpts(c, { lineWidth: 2 }))),
+  bbU: chart.addLineSeries(ovOpts(BB_COL)), bbM: chart.addLineSeries(ovOpts(BB_COL, { lineStyle: L_STYLE.Dashed })),
+  bbL: chart.addLineSeries(ovOpts(BB_COL)),
+  kcU: chart.addLineSeries(ovOpts(KC_COL, { lineStyle: L_STYLE.Dotted })), kcL: chart.addLineSeries(ovOpts(KC_COL, { lineStyle: L_STYLE.Dotted })),
+  vw1U: chart.addLineSeries(ovOpts("rgba(245,158,11,.55)", { lineStyle: L_STYLE.Dashed })),
+  vw1L: chart.addLineSeries(ovOpts("rgba(245,158,11,.55)", { lineStyle: L_STYLE.Dashed })),
+  vw2U: chart.addLineSeries(ovOpts("rgba(245,158,11,.35)", { lineStyle: L_STYLE.Dotted })),
+  vw2L: chart.addLineSeries(ovOpts("rgba(245,158,11,.35)", { lineStyle: L_STYLE.Dotted })),
+  orH: chart.addLineSeries(ovOpts("#e879f9", { lineWidth: 1, lineStyle: L_STYLE.Solid })),
+  orL: chart.addLineSeries(ovOpts("#e879f9", { lineWidth: 1, lineStyle: L_STYLE.Solid })),
+};
+
+// line points with gaps: the first point after a gap (or at a forced break) is transparent,
+// so no line is drawn across the gap
+function gapLine(times, vals, breaks) {
+  const out = []; let gap = true;
+  for (let i = 0; i < times.length; i++) {
+    const v = vals[i];
+    if (v == null || !isFinite(v)) { gap = true; continue; }
+    out.push(gap || (breaks && breaks[i]) ? { time: times[i], value: v, color: CLEAR } : { time: times[i], value: v });
+    gap = false;
+  }
+  return out;
+}
+// every bar gets a point (whitespace while warming up) so the lower panes line up bar-for-bar
+const fullLine = (times, vals) => times.map((t, i) => (vals[i] == null ? { time: t } : { time: t, value: vals[i] }));
+
+// lower panes (RSI, MACD, Squeeze): separate small charts that follow the main chart's scrolling/zoom
+const panes = {};
+function makePane(key) {
+  const el = document.createElement("div"); el.className = "ipane"; el.dataset.p = key;
+  el.innerHTML = '<div class="ph"></div><div class="pc"></div>';
+  $("indPanes").appendChild(el);
+  const c = LightweightCharts.createChart(el.querySelector(".pc"), {
+    layout: { background: { color: "#0f1115" }, textColor: "#7d8594", fontSize: 10 },
+    grid: { vertLines: { color: "#171b22" }, horzLines: { color: "#171b22" } },
+    rightPriceScale: { borderColor: "#262b35", minimumWidth: AXIS_W, scaleMargins: { top: 0.12, bottom: 0.06 } },
+    timeScale: { visible: false, rightOffset: 6 },
+    crosshair: { mode: LightweightCharts.CrosshairMode.Normal, horzLine: { visible: false, labelVisible: false } },
+    handleScroll: false, handleScale: false, autoSize: true,
+  });
+  const p = { el, chart: c, head: el.querySelector(".ph"), s: {} };
+  const base = { priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false };
+  if (key === "rsi") {
+    p.s.rsi = c.addLineSeries({ ...base, color: "#c084fc", lineWidth: 2,
+      autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }) });
+    [[70, "#ef4444"], [50, "#4b5563"], [30, "#22c55e"]].forEach(([v, col]) =>
+      p.s.rsi.createPriceLine({ price: v, color: col, lineWidth: 1, lineStyle: L_STYLE.Dashed, axisLabelVisible: false }));
+  } else if (key === "macd") {
+    p.s.hist = c.addHistogramSeries({ ...base, lastValueVisible: false });
+    p.s.line = c.addLineSeries({ ...base, color: "#38bdf8", lineWidth: 2 });
+    p.s.sig = c.addLineSeries({ ...base, color: "#fb923c", lineWidth: 1 });
+  } else if (key === "sqz") {
+    p.s.mom = c.addHistogramSeries({ ...base, lastValueVisible: false });
+    // squeeze state as a thin colour strip along the bottom of the panel (red = on, green = off)
+    p.s.dots = c.addHistogramSeries({ ...base, lastValueVisible: false, priceScaleId: "sq", base: 0 });
+    c.priceScale("sq").applyOptions({ visible: false, scaleMargins: { top: 0.9, bottom: 0 } });
+    c.priceScale("right").applyOptions({ scaleMargins: { top: 0.12, bottom: 0.14 } });
+  }
+  panes[key] = p;
+  try { const r = chart.timeScale().getVisibleLogicalRange(); if (r) c.timeScale().setVisibleLogicalRange(r); } catch (e) {}
+  return p;
+}
+function dropPane(key) { const p = panes[key]; if (!p) return; p.chart.remove(); p.el.remove(); delete panes[key]; }
+chart.timeScale().subscribeVisibleLogicalRangeChange((r) => {
+  if (!r) return;
+  Object.values(panes).forEach((p) => { try { p.chart.timeScale().setVisibleLogicalRange(r); } catch (e) {} });
+});
+
+let IVg = null;   // computed indicator values for the bars on screen, used by the legends
+const etFmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "numeric", hourCycle: "h23" });
+function isEtOpen(utcSec) { const [h, m] = etFmt.format(new Date(utcSec * 1000)).split(":").map(Number); return h === 9 && m === 30; }
+
+function renderIndicators(cs, daily) {
+  const n = cs.length, times = cs.map((c) => c.time), close = cs.map((c) => c.close);
+  const intraday = !daily && INTRADAY.has(tf);
+  const IV = { idx: new Map(times.map((t, i) => [t, i])), ema: [], n };
+  ind.ema.forEach((e, k) => {
+    const v = e.on && e.n >= 1 ? Ind.ema(close, e.n) : null;
+    IV.ema[k] = v; ov.ema[k].setData(v ? gapLine(times, v) : []);
+  });
+  if (ind.bb.on) { const b = Ind.bollinger(close, ind.bb.n, ind.bb.k); IV.bb = b;
+    ov.bbU.setData(gapLine(times, b.upper)); ov.bbM.setData(gapLine(times, b.mid)); ov.bbL.setData(gapLine(times, b.lower)); }
+  else { IV.bb = null; ov.bbU.setData([]); ov.bbM.setData([]); ov.bbL.setData([]); }
+  if (ind.kc.on) { const k = Ind.keltner(cs, ind.kc.n, ind.kc.k); IV.kc = k; ov.kcU.setData(gapLine(times, k.upper)); ov.kcL.setData(gapLine(times, k.lower)); }
+  else { IV.kc = null; ov.kcU.setData([]); ov.kcL.setData([]); }
+
+  // VWAP bands and opening range: regular session, intraday only
+  const day = (i) => Math.floor(cs[i].time / 86400);
+  const newSess = cs.map((c, i) => !c.ext && (i === 0 || day(i) !== day(i - 1) || cs[i - 1].ext));
+  const vwOn = ind.vwb.on && intraday;
+  if (vwOn) {
+    const vb = Ind.vwapBands(cs, (i) => newSess[i] || (i > 0 && day(i) !== day(i - 1)), (i) => !!cs[i].ext);
+    const band = (m) => vb.vwap.map((v, i) => (v == null ? null : v + m * vb.sd[i]));
+    const brk = newSess;
+    ov.vw1U.setData(ind.vwb.one ? gapLine(times, band(1), brk) : []); ov.vw1L.setData(ind.vwb.one ? gapLine(times, band(-1), brk) : []);
+    ov.vw2U.setData(ind.vwb.two ? gapLine(times, band(2), brk) : []); ov.vw2L.setData(ind.vwb.two ? gapLine(times, band(-2), brk) : []);
+    IV.vwb = vb;
+  } else { IV.vwb = null; ["vw1U", "vw1L", "vw2U", "vw2L"].forEach((k) => ov[k].setData([])); }
+  const orOn = ind.or.on && intraday && TF_MIN[tf] <= ind.or.m;
+  if (orOn) {
+    const opens = {};
+    cs.forEach((c, i) => { if (!c.ext) { const s = day(i); if (!(s in opens)) opens[s] = isEtOpen(c.time - tzShift) ? c.time : null; } });
+    const o = Ind.openingRange(cs, ind.or.m, day, (i) => !cs[i].ext && opens[day(i)] != null, (s) => opens[s]);
+    ov.orH.setData(gapLine(times, o.hi)); ov.orL.setData(gapLine(times, o.lo));
+    IV.or = o;
+  } else { IV.or = null; ov.orH.setData([]); ov.orL.setData([]); }
+  IV.atr = ind.atr.on ? Ind.atr(cs, ind.atr.n) : null;
+
+  // lower panes
+  const want = { rsi: ind.rsi.on, macd: ind.macd.on, sqz: ind.sqz.on };
+  ["rsi", "macd", "sqz"].forEach((k) => { if (!want[k]) dropPane(k); });
+  ["rsi", "macd", "sqz"].forEach((k) => { if (want[k] && !panes[k]) makePane(k); });
+  // keep a fixed order
+  ["rsi", "macd", "sqz"].forEach((k) => { if (panes[k]) $("indPanes").appendChild(panes[k].el); });
+  if (panes.rsi) { IV.rsi = Ind.rsi(close, ind.rsi.n); panes.rsi.s.rsi.setData(fullLine(times, IV.rsi)); } else IV.rsi = null;
+  if (panes.macd) {
+    const m = Ind.macd(close, ind.macd.f, ind.macd.s, ind.macd.g); IV.macd = m;
+    panes.macd.s.hist.setData(times.map((t, i) => m.hist[i] == null ? { time: t }
+      : { time: t, value: m.hist[i], color: m.hist[i] >= 0 ? (i && m.hist[i] < (m.hist[i - 1] ?? -Infinity) ? "rgba(34,197,94,.45)" : "#22c55e")
+        : (i && m.hist[i] > (m.hist[i - 1] ?? Infinity) ? "rgba(239,68,68,.45)" : "#ef4444") }));
+    panes.macd.s.line.setData(fullLine(times, m.line)); panes.macd.s.sig.setData(fullLine(times, m.signal));
+  } else IV.macd = null;
+  if (panes.sqz) {
+    const q = Ind.squeeze(cs, ind.sqz.n); IV.sqz = q;
+    panes.sqz.s.mom.setData(times.map((t, i) => {
+      const v = q.mom[i]; if (v == null) return { time: t };
+      const pv = q.mom[i - 1];
+      const rising = pv == null || v >= pv;
+      return { time: t, value: v, color: v >= 0 ? (rising ? "#22d3ee" : "#2563eb") : (rising ? "#facc15" : "#ef4444") };
+    }));
+    panes.sqz.s.dots.setData(times.map((t, i) => q.on[i] == null ? { time: t } : { time: t, value: 1, color: q.on[i] ? "#ef4444" : "#22c55e" }));
+  } else IV.sqz = null;
+  try { const r = chart.timeScale().getVisibleLogicalRange(); if (r) Object.values(panes).forEach((p) => p.chart.timeScale().setVisibleLogicalRange(r)); } catch (e) {}
+  IVg = IV; showPaneHeads(null);
+}
+
+const f2 = (v) => (v == null || !isFinite(v) ? "–" : v.toFixed(2));
+function indIndex(time) {
+  if (!IVg || !IVg.n) return -1;
+  if (time != null && typeof time === "object") time = `${time.year}-${String(time.month).padStart(2, "0")}-${String(time.day).padStart(2, "0")}`;
+  if (time != null && IVg.idx.has(time)) return IVg.idx.get(time);
+  return IVg.n - 1;
+}
+// second legend line on the price chart
+function indLegend(time) {
+  if (!IVg) return "";
+  const i = indIndex(time); if (i < 0) return "";
+  const parts = [];
+  ind.ema.forEach((e, k) => { if (e.on && IVg.ema[k]) parts.push(`<span style="color:${EMA_COL[k]}">EMA${e.n} ${f2(IVg.ema[k][i])}</span>`); });
+  if (IVg.bb) parts.push(`<span style="color:${BB_COL}">BB ${f2(IVg.bb.upper[i])} / ${f2(IVg.bb.lower[i])}</span>`);
+  if (IVg.kc) parts.push(`<span style="color:${KC_COL}">KC ${f2(IVg.kc.upper[i])} / ${f2(IVg.kc.lower[i])}</span>`);
+  if (IVg.vwb && IVg.vwb.vwap[i] != null) parts.push(`<span style="color:${VWAP}">VWAP σ ${f2(IVg.vwb.sd[i])}</span>`);
+  if (IVg.or && IVg.or.hi[i] != null) parts.push(`<span style="color:#e879f9">OR${ind.or.m} ${f2(IVg.or.hi[i])} / ${f2(IVg.or.lo[i])}</span>`);
+  if (IVg.atr && IVg.atr[i] != null) parts.push(`<span title="Average True Range: typical bar size">ATR${ind.atr.n} ${f2(IVg.atr[i])}</span>`);
+  return parts.length ? `<div class="il">${parts.join("  ")}</div>` : "";
+}
+function showPaneHeads(time) {
+  const i = indIndex(time);
+  if (!IVg) return;
+  if (panes.rsi && IVg.rsi) { const v = i >= 0 ? IVg.rsi[i] : null;
+    const tag = v == null ? "" : v >= 70 ? ' <span style="color:#ef4444">overbought</span>' : v <= 30 ? ' <span style="color:#22c55e">oversold</span>' : "";
+    panes.rsi.head.innerHTML = `<b>RSI ${ind.rsi.n}</b><span style="color:#c084fc">${f2(v)}</span>${tag}`; }
+  if (panes.macd && IVg.macd) { const m = IVg.macd;
+    panes.macd.head.innerHTML = `<b>MACD ${ind.macd.f},${ind.macd.s},${ind.macd.g}</b><span style="color:#38bdf8">${f2(m.line[i])}</span>  ` +
+      `<span style="color:#fb923c">sig ${f2(m.signal[i])}</span>  <span style="color:${(m.hist[i] ?? 0) >= 0 ? "#22c55e" : "#ef4444"}">hist ${f2(m.hist[i])}</span>`; }
+  if (panes.sqz && IVg.sqz) { const q = IVg.sqz, on = q.on[i], v = q.mom[i];
+    // count how many bars the squeeze has been on (or how long ago it fired)
+    let run = 0; for (let j = i; j >= 0 && q.on[j] === on && on != null; j--) run++;
+    const state = on == null ? "" : on ? `<span style="color:#ef4444">● squeeze ON (${run} bars)</span>` : `<span style="color:#22c55e">● off${run <= 3 && i - run >= 0 && q.on[i - run] ? " — just fired" : ""}</span>`;
+    panes.sqz.head.innerHTML = `<b>Squeeze ${ind.sqz.n}</b>${state}  <span style="color:${v == null ? "#7d8594" : v >= 0 ? "#22d3ee" : "#ef4444"}">mom ${f2(v)}</span>`; }
+}
+
+// settings panel
+function buildIndPanel() {
+  const num = (path, v, min, max, step) => `<input type="number" data-p="${path}" value="${v}" min="${min}" max="${max}" step="${step || 1}">`;
+  const chk = (path, on) => `<input type="checkbox" data-p="${path}"${on ? " checked" : ""}>`;
+  const sw = (c, dash) => `<i class="sw" style="background:${c}${dash ? ";opacity:.7" : ""}"></i>`;
+  $("indPanel").innerHTML =
+    `<h4>On the price chart</h4>` +
+    ind.ema.map((e, k) => `<div class="r"><label>${chk(`ema.${k}.on`, e.on)}${sw(EMA_COL[k])}EMA</label>${num(`ema.${k}.n`, e.n, 1, 500)}</div>`).join("") +
+    `<div class="r"><label>${chk("bb.on", ind.bb.on)}${sw(BB_COL)}Bollinger Bands</label>len ${num("bb.n", ind.bb.n, 2, 200)} σ ${num("bb.k", ind.bb.k, 0.5, 4, 0.1)}</div>` +
+    `<div class="r"><label>${chk("kc.on", ind.kc.on)}${sw(KC_COL)}Keltner Channels</label>len ${num("kc.n", ind.kc.n, 2, 200)} ATR× ${num("kc.k", ind.kc.k, 0.5, 4, 0.1)}</div>` +
+    `<div class="r"><label>${chk("vwb.on", ind.vwb.on)}${sw(VWAP)}VWAP bands</label><label style="flex:0">${chk("vwb.one", ind.vwb.one)}±1σ</label><label style="flex:0">${chk("vwb.two", ind.vwb.two)}±2σ</label></div>` +
+    `<div class="r"><label>${chk("or.on", ind.or.on)}${sw("#e879f9")}Opening range</label><select data-p="or.m">${[5, 15, 30, 60].map((m) => `<option value="${m}"${ind.or.m === m ? " selected" : ""}>${m} min</option>`).join("")}</select></div>` +
+    `<div class="r"><label>${chk("atr.on", ind.atr.on)}${sw("#9aa3b2")}ATR in legend</label>${num("atr.n", ind.atr.n, 2, 100)}</div>` +
+    `<h4>Panels below the chart</h4>` +
+    `<div class="r"><label>${chk("rsi.on", ind.rsi.on)}${sw("#c084fc")}RSI</label>${num("rsi.n", ind.rsi.n, 2, 100)}</div>` +
+    `<div class="r"><label>${chk("macd.on", ind.macd.on)}${sw("#38bdf8")}MACD</label>${num("macd.f", ind.macd.f, 2, 100)}${num("macd.s", ind.macd.s, 3, 200)}${num("macd.g", ind.macd.g, 2, 100)}</div>` +
+    `<div class="r"><label>${chk("sqz.on", ind.sqz.on)}${sw("#22d3ee")}Squeeze (TTM-style)</label>${num("sqz.n", ind.sqz.n, 5, 100)}</div>` +
+    `<div class="hint">VWAP bands and opening range show on intraday charts only (regular session). Opening range needs a timeframe no longer than the range.<br>` +
+    `Squeeze strip: <span style="color:#ef4444">red</span> = Bollinger inside Keltner (volatility compressed), <span style="color:#22c55e">green</span> = released. Bars: cyan/blue above zero, yellow/red below.</div>` +
+    `<div class="r" style="margin-top:6px"><button id="indReset">Reset to defaults</button></div>`;
+  $("indPanel").querySelectorAll("[data-p]").forEach((el) => {
+    el.onchange = () => {
+      const path = el.dataset.p.split("."), last = path.pop();
+      let o = ind; path.forEach((k) => { o = o[k]; });
+      if (el.type === "checkbox") o[last] = el.checked;
+      else { let v = Number(el.value); const mn = Number(el.min || 0), mx = Number(el.max || 1e9);
+        if (!isFinite(v)) v = o[last]; v = Math.min(mx, Math.max(mn, v));
+        if (!el.step || el.step === "1") v = Math.round(v); o[last] = v; el.value = v; }
+      store.set("ind", ind); updIndBtn();
+      rerenderInd();
+    };
+  });
+  $("indReset").onclick = () => { ind = JSON.parse(JSON.stringify(IND_DEFAULT)); store.set("ind", ind); buildIndPanel(); updIndBtn(); rerenderInd(); };
+}
+let lastCs = null;
+function rerenderInd() { if (data && lastCs) { renderIndicators(lastCs, data.daily); showLegend(null); } }
+function updIndBtn() {
+  const cnt = ind.ema.filter((e) => e.on).length + ["bb", "kc", "vwb", "or", "rsi", "macd", "sqz"].filter((k) => ind[k].on).length;
+  $("indBtn").classList.toggle("on", cnt > 0);
+  $("indBtn").textContent = cnt ? `📈 Indicators (${cnt})` : "📈 Indicators";
+}
+$("indBtn").onclick = (e) => {
+  e.stopPropagation();
+  const r = $("indBtn").getBoundingClientRect();
+  $("indPanel").style.top = r.bottom + 6 + "px";
+  $("indPanel").style.left = Math.max(8, Math.min(r.left, window.innerWidth - 400)) + "px";
+  $("indPanel").classList.toggle("open");
+};
+document.addEventListener("click", (e) => { if (!$("indPanel").contains(e.target) && e.target !== $("indBtn")) $("indPanel").classList.remove("open"); });
+buildIndPanel(); updIndBtn();
+
+const histChart = LightweightCharts.createChart($("hist"), {
+  layout: { background: { color: "#0f1115" }, textColor: "#7d8594", fontSize: 10 },
+  grid: { vertLines: { visible: false }, horzLines: { color: "#171b22" } },
+  rightPriceScale: { borderColor: "#262b35", scaleMargins: { top: 0.2, bottom: 0.08 } },
+  timeScale: { borderColor: "#262b35", timeVisible: true, secondsVisible: false, rightOffset: 6 },
+  handleScroll: false, handleScale: false, autoSize: true,
+});
+const histSeries = histChart.addBaselineSeries({
+  baseValue: { type: "price", price: 0 }, lineWidth: 2,
+  topLineColor: "#22d3ee", topFillColor1: "rgba(34,211,238,.25)", topFillColor2: "rgba(34,211,238,.02)",
+  bottomLineColor: "#aa5aff", bottomFillColor1: "rgba(170,90,255,.02)", bottomFillColor2: "rgba(170,90,255,.25)",
+  priceFormat: { type: "custom", formatter: (v) => (v >= 0 ? "+" : "") + v.toFixed(0) + "M" },
+});
+// keep the history panel lined up with the main chart's time axis
+chart.timeScale().subscribeVisibleTimeRangeChange((r) => {
+  if (!r || !show.hist || !data || data.daily) return;
+  try { histChart.timeScale().setVisibleRange(r); } catch (e) {}
+});
+
+function historyChanges(h) {
+  const out = [];
+  for (let i = 1; i < h.length; i++) {
+    const a = h[i - 1], b = h[i], when = new Date(b.t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    if (a.putWall !== b.putWall && b.putWall != null) out.push(`${when} Put wall ${a.putWall} → ${b.putWall}`);
+    if (a.callWall !== b.callWall && b.callWall != null) out.push(`${when} Call wall ${a.callWall} → ${b.callWall}`);
+    if ((a.net < 0) !== (b.net < 0)) out.push(`${when} Regime → ${b.net < 0 ? "negative" : "positive"} gamma`);
+  }
+  return out;
+}
+function renderHistory(d) {
+  const h = d.history || [];
+  histSeries.setData(h.map((r) => ({ time: r.t + tzShift, value: r.net })));
+  if (d.daily || !h.length) histChart.timeScale().fitContent();
+  else { try { histChart.timeScale().setVisibleRange(chart.timeScale().getVisibleRange()); } catch (e) { histChart.timeScale().fitContent(); } }
+  const first = h[0]?.net, last = h[h.length - 1]?.net;
+  const chg = historyChanges(h).slice(-2).reverse();
+  $("histHead").innerHTML = h.length
+    ? `Net GEX today <b>${fmtM(last)}</b>${first != null ? ` (open ${fmtM(first)})` : ""}` + chg.map((c) => `<span class="chg">${c}</span>`).join("")
+    : "Net GEX history builds up while the dashboard runs (one point per minute)";
+}
+
+const fmtM = (v) => (v >= 0 ? "+$" : "-$") + Math.abs(v).toFixed(Math.abs(v) >= 10 ? 0 : 1) + "M";
+const fmtVol = (v) => v >= 1e9 ? (v / 1e9).toFixed(2) + "B" : v >= 1e6 ? (v / 1e6).toFixed(2) + "M" : v >= 1e3 ? (v / 1e3).toFixed(1) + "K" : String(v);
+
+function levelPrices() {
+  if (!data) return [];
+  const out = [];
+  if (show.walls) out.push(data.putWall?.strike, data.callWall?.strike);
+  if (show.flip) out.push(data.flip);
+  if (show.levels) out.push(...data.levels.slice(0, 4).map((l) => l.strike));
+  return out.filter((x) => x != null);
+}
+
+function clearLines() { priceLines.forEach((l) => candles.removePriceLine(l)); priceLines = []; }
+function line(price, color, width, style, title) {
+  if (price == null || isNaN(price)) return;
+  priceLines.push(candles.createPriceLine({ price, color, lineWidth: width, lineStyle: style, axisLabelVisible: true, title }));
+}
+
+function drawLevels() {
+  clearLines();
+  if (!data) return;
+  const d = data, L = LightweightCharts.LineStyle;
+  const pw = d.putWall?.strike, cw = d.callWall?.strike;
+  const simple = !!(window.planDrawLevels && window.planDrawLevels(line, L));   // Simple mode: scored zones only
+  if (!simple) {
+  if (show.levels) d.levels.forEach((lv, i) => {
+    if (show.walls && (lv.strike === pw || lv.strike === cw)) return;
+    line(lv.strike, (lv.net >= 0 ? POS : NEG) + (i < 2 ? "" : "bb"), i < 2 ? 4 : i < 4 ? 3 : 2, L.Solid, `${lv.strike}  ${fmtM(lv.net)}`);
+  });
+  if (show.walls) {
+    if (pw != null && pw === cw) line(pw, POS, 4, L.Solid, `Call+Put Wall  ${fmtM(d.callWall.value)} / ${fmtM(d.putWall.value)}`);
+    else {
+      if (pw != null) line(pw, NEG, 4, L.Solid, `Put Wall  ${fmtM(d.putWall.value)}`);
+      if (cw != null) line(cw, POS, 4, L.Solid, `Call Wall  ${fmtM(d.callWall.value)}`);
+    }
+  }
+  if (show.flip && d.flip) line(d.flip, FLIP, 2, L.Dashed, "GEX Flip");
+  if (show.em && d.emBands) {
+    const dd = d.emBands.daily, ww = d.emBands.weekly;
+    if (dd) { const nm = dd.next ? "EM next day" : "EM day"; line(dd.upper, "#e5e7eb", 1, L.Dashed, `${nm} +${dd.move}`); line(dd.lower, "#e5e7eb", 1, L.Dashed, `${nm} −${dd.move}`); }
+    if (ww && (!dd || ww.exp !== dd.exp)) { line(ww.upper, "#9ca3af", 1, L.LargeDashed, `EM week +${ww.move}`); line(ww.lower, "#9ca3af", 1, L.LargeDashed, `EM week −${ww.move}`); }
+  }
+  if (show.ce && d.closeEst) {
+    const ce = d.closeEst;
+    if (ce.pin != null) line(ce.pin, "#f472b6", 2, L.SparseDotted, `Pin ${ce.exp.slice(5)}`);
+    if (ce.maxPain != null && ce.maxPain !== ce.pin) line(ce.maxPain, "#c4b5fd", 2, L.SparseDotted, `Max pain ${ce.exp.slice(5)}`);
+    else if (ce.maxPain != null) line(ce.maxPain, "#c4b5fd", 1, L.SparseDotted, `Max pain = pin`);
+  }
+  }
+  if (show.pos && myPos && myPos.positions) {
+    const und = (d.symbol || "").split(" ")[0];
+    myPos.positions.filter((p) => p.underlying === und || p.underlying === "$" + und).forEach((p) => {
+      if (p.type === "OPTION") {
+        const tag = `You ${p.qty > 0 ? "+" : ""}${p.qty} ${p.strike}${p.cp} ${p.exp ? p.exp.slice(5) : ""}`;
+        line(p.strike, "#f97316", 2, L.SparseDotted, tag);
+        if (p.breakeven && Math.abs(p.breakeven / d.spot - 1) < 0.08) line(p.breakeven, "#fdba74", 1, L.Dotted, `BE ${p.strike}${p.cp}`);
+      } else if (p.avg) line(p.avg, "#f97316", 2, L.SparseDotted, `You ${p.qty} sh @ ${p.avg.toFixed(2)}`);
+    });
+  }
+  if (!simple && show.pd && d.pdh) line(d.pdh, "#22c55e", 1, L.Dotted, "PDH");
+  if (!simple && show.pd && d.pdl) line(d.pdl, "#ef4444", 1, L.Dotted, "PDL");
+}
+
+// session VWAP (resets each day) for intraday charts
+function computeVwap(cs) {
+  // regular-session VWAP; pre/post bars get invisible points so no line crosses the overnight gap
+  const out = []; let day = null, pv = 0, vv = 0, first = true;
+  for (const c of cs) {
+    const tp = (c.high + c.low + c.close) / 3;
+    if (c.ext) { out.push({ time: c.time, value: out.length ? out[out.length - 1].value : tp, color: "rgba(0,0,0,0)" }); first = true; continue; }
+    const dkey = Math.floor(c.time / 86400);
+    if (dkey !== day) { day = dkey; pv = 0; vv = 0; first = true; }
+    const v = c.volume || 0;
+    pv += tp * v; vv += v;
+    if (vv > 0) { out.push(first ? { time: c.time, value: pv / vv, color: "rgba(0,0,0,0)" } : { time: c.time, value: pv / vv }); first = false; }
+  }
+  return out;
+}
+
+function render(d, fit) {
+  data = d;
+  const daily = d.daily;
+  chart.applyOptions({ timeScale: { timeVisible: !daily } });
+  const cs = d.candles.map((c) => {
+    const b = { ...c, time: daily ? c.time : c.time + tzShift };
+    if (c.ext) {   // pre-market / after-hours: muted colors
+      const col = c.close >= c.open ? "#3f6f55" : "#7a4545";
+      b.color = col; b.wickColor = col; b.borderColor = col;
+    }
+    return b;
+  });
+  barsByTime = new Map(cs.map((c) => [c.time, c]));
+  candles.setData(cs);
+  volume.setData(show.volume ? cs.map((c) => ({ time: c.time, value: c.volume || 0,
+    color: c.ext ? "rgba(148,163,184,.18)" : c.close >= c.open ? "rgba(34,197,94,.35)" : "rgba(239,68,68,.35)" })) : []);
+  const vw = show.vwap && !daily ? computeVwap(cs) : [];
+  vwap.setData(vw);
+  vwapByTime = new Map(vw.filter((x) => !x.color).map((x) => [x.time, x.value]));
+  lastVwap = vw.filter((x) => !x.color).slice(-1)[0]?.value ?? null;
+  lastCs = cs;
+  renderIndicators(cs, daily);
+  // live ticks (1m only, when streaming is enabled)
+  const lastT = cs.length ? cs[cs.length - 1].time : 0;
+  liveBars = tf === "1m" ? liveBars.filter((b) => b.time >= lastT && (show.ext || !b.ext)) : [];
+  if (liveBars.length && liveBars[0].time === lastT) {
+    const r = cs[cs.length - 1], l = liveBars[0];
+    liveBars[0] = { time: r.time, open: r.open, high: Math.max(r.high, l.high), low: Math.min(r.low, l.low), close: l.close, ext: !!r.ext };
+  }
+  liveBars.forEach((b) => candles.update(paintExt(b)));
+  liveCandle = liveBars.length ? liveBars[liveBars.length - 1] : (cs.length ? { ...cs[cs.length - 1] } : null);
+
+  if (fit && cs.length) {
+    const n = cs.length, want = VISIBLE[tf] || 200;
+    chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - want), to: n + 5 });
+  }
+  drawLevels();
+  renderStats();
+  drawBars();
+  renderHeat(d);
+  renderHistory(d);
+  showLegend(null);
+  checkAlerts(d);
+}
+
+function renderStats() {
+  const d = data, neg = d.netGEX < 0;
+  if (document.body.classList.contains("simple") && window.simpleStats) { $("stats").innerHTML = window.simpleStats(d); return; }
+  let regimeText;
+  if (d.flip) regimeText = d.spot >= d.flip ? "Above flip: calmer, levels tend to hold" : "Below flip: volatile, breaks can run";
+  else regimeText = neg ? "Negative gamma: volatile, breaks can run" : "Positive gamma: calmer, range-bound";
+  // nearest key level above and below price
+  const keys = [];
+  d.levels.forEach((l) => keys.push([l.strike, `${l.strike} ${fmtM(l.net)}`]));
+  if (d.putWall) keys.push([d.putWall.strike, `Put Wall ${d.putWall.strike}`]);
+  if (d.callWall) keys.push([d.callWall.strike, `Call Wall ${d.callWall.strike}`]);
+  if (d.flip) keys.push([d.flip, `Flip ${d.flip.toFixed(2)}`]);
+  if (d.pdh) keys.push([d.pdh, `PDH ${d.pdh}`]);
+  if (d.pdl) keys.push([d.pdl, `PDL ${d.pdl}`]);
+  if (d.emBands?.daily) { keys.push([d.emBands.daily.upper, `EM day high ${d.emBands.daily.upper}`]); keys.push([d.emBands.daily.lower, `EM day low ${d.emBands.daily.lower}`]); }
+  const above = keys.filter((k) => k[0] > d.spot).sort((a, b) => a[0] - b[0])[0];
+  const below = keys.filter((k) => k[0] < d.spot).sort((a, b) => b[0] - a[0])[0];
+  const dist = (p) => (p - d.spot >= 0 ? "+" : "") + (p - d.spot).toFixed(2);
+  const chips = [
+    `<div class="chip"><span class="k">${d.symbol}</span><b id="spotChip">${d.spot.toFixed(2)}</b></div>`,
+    `<div class="chip"><span class="k">Net GEX</span><b style="color:${neg ? NEG : POS}">${fmtM(d.netGEX)}</b></div>`,
+    `<div class="chip regime ${neg ? "neg" : "pos"}">${regimeText}</div>`,
+    above ? `<div class="chip"><span class="k">▲ Next</span><b>${above[1]}</b> <span class="k" style="margin:0 0 0 6px">${dist(above[0])}</span></div>` : "",
+    below ? `<div class="chip"><span class="k">▼ Next</span><b>${below[1]}</b> <span class="k" style="margin:0 0 0 6px">${dist(below[0])}</span></div>` : "",
+    `<div class="chip"><span class="k">Flip</span><b style="color:${FLIP}">${d.flip ? d.flip.toFixed(2) : "out of range"}</b></div>`,
+    d.putWall ? `<div class="chip"><span class="k">Put Wall</span><b style="color:${NEG}">${d.putWall.strike}</b></div>` : "",
+    d.callWall ? `<div class="chip"><span class="k">Call Wall</span><b style="color:${POS}">${d.callWall.strike}</b></div>` : "",
+    d.emBands?.daily ? `<div class="chip" title="${d.emBands.daily.next ? `Market closed: next session's expected move from the latest price, using the ${d.emBands.daily.exp} ${d.emBands.daily.method}. It locks at the first read of the next session.` : `Locked at first read today, from the ${d.emBands.daily.exp} ${d.emBands.daily.method}`}"><span class="k">${d.emBands.daily.next ? "EM next day" : "EM day"}</span>±${d.emBands.daily.move} <span class="k" style="margin:0 0 0 4px">${d.emBands.daily.lower}–${d.emBands.daily.upper}</span></div>` : "",
+    d.closeEst ? (() => { const ce = d.closeEst, near = ce.pin != null && Math.abs(ce.pin - ce.maxPain) <= Math.max(1, d.spot * 0.002);
+      const tip = `Estimate for the ${ce.exp} expiration, from open interest.\n` +
+        `Pin: strike with the most ${ce.exp} open interest (${ce.pinOI} contracts, ${Math.round((ce.pinShare || 0) * 100)}% of the strikes within the remaining expected move ${ce.range[0]}–${ce.range[1]}; net GEX there ${ce.pinGex >= 0 ? "+" : ""}${ce.pinGex}M). Open interest doesn't change during the day, so this stays put unless price moves far enough for the range to shift.\n` +
+        `Max pain: price where all ${ce.exp} options are worth the least ($${ce.maxPainValue}M vs $${ce.spotValue}M at the current price) — where option sellers keep the most premium.\n` +
+        `Strongest when both agree, price is above the flip, and it's the last 1–2 hours. Big news or a break of the flip overrides it.`;
+      return `<div class="chip" style="border-color:#9d174d" title="${tip}"><span class="k">Close est.</span>` +
+        (ce.pin != null ? `<b style="color:#f472b6">pin ${ce.pin}</b>${ce.pinShare ? ` <span class="k" style="margin:0 0 0 3px">${Math.round(ce.pinShare * 100)}%</span>` : ""}` : `<span class="k">no pin</span>`) +
+        ` <span class="k" style="margin:0 4px">·</span><span style="color:#c4b5fd">max pain ${ce.maxPain}</span>${near ? ` <span style="color:#4ade80;margin-left:4px">agree</span>` : ""}</div>`; })() : "",
+    ...(d.events || []).slice(0, 1).map((ev) => `<div class="chip" style="border-color:#9a3412" title="Options price an extra move between ${ev.after || "now"} and ${ev.by} (usually earnings or a data release). After it passes, IV typically falls back toward ${(ev.baseVol * 100).toFixed(0)}%."><span class="k">⚡ Event priced</span><b style="color:#fb923c">±${ev.movePct}% ($${ev.move})</b> <span class="k" style="margin:0 0 0 6px">${ev.after ? ev.after.slice(5) + "→" : "by "}${ev.by.slice(5)}</span></div>`),
+    show.volw ? `<div class="chip" style="border-color:#9a3412;color:#fdba74">Est. today: includes ½ of today's volume${d.dealerModel === "flow" ? ", signed by today's flow" : ""}</div>` : "",
+    d.dealerModel === "flow" ? (() => { const di = d.dealerInfo || {}, tr = Math.round((d.trackedOI || 0) * 100);
+      const tip = `Flow-adjusted dealer positions (estimate). Where the app has recorded bought/sold flow and seen the next morning's open-interest change, `
+        + `new contracts are assigned to the side that traded aggressively (customers buying = dealers short). Everything else keeps the standard `
+        + `assumption (dealers long calls, short puts). ${tr}% of the open interest in view is tracked so far, from ${di.days || 0} day(s) of updates. `
+        + `It builds up each day the app runs during the session; the GEX history panel and level log keep using the standard model.`;
+      return `<div class="chip" style="border-color:#0e7490;color:#67e8f9" title="${tip}">Flow-adjusted dealers · ${di.demo ? "sample data" : (di.days || 0) + " day" + (di.days === 1 ? "" : "s")} · ${tr}% of OI tracked</div>`; })() : "",
+    `<div class="chip"><span class="k">ATM IV</span>${d.atmIV}%</div>`,
+    `<div class="chip"><span class="k">Expirations</span>${d.expirations.length}</div>`,
+  ];
+  $("stats").innerHTML = chips.join("");
+}
+
+// OHLC readout that follows the crosshair
+function showLegend(bar) {
+  if (!data) return;
+  const b = bar || liveCandle || data.candles[data.candles.length - 1];
+  if (!b) { $("legend").innerHTML = ""; return; }
+  const chg = b.close - b.open, pct = b.open ? (chg / b.open) * 100 : 0, cls = chg >= 0 ? "up" : "dn";
+  const v = b.volume != null ? b.volume : (barsByTime.get(b.time)?.volume ?? 0);
+  const extTag = (barsByTime.get(b.time) || b).ext ? ' <span style="color:#94a3b8">(pre/post)</span>' : "";
+  $("legend").innerHTML = `<b>${data.symbol.split(" ")[0]} · ${tf}</b>${extTag} ` +
+    `O <span class="${cls}">${b.open.toFixed(2)}</span>  H <span class="${cls}">${b.high.toFixed(2)}</span>  ` +
+    `L <span class="${cls}">${b.low.toFixed(2)}</span>  C <span class="${cls}">${b.close.toFixed(2)}</span>  ` +
+    `<span class="${cls}">${chg >= 0 ? "+" : ""}${chg.toFixed(2)} (${pct.toFixed(2)}%)</span>  Vol ${fmtVol(v)}` +
+    (show.vwap && !data.daily && (vwapByTime.get(b.time) ?? lastVwap) != null
+      ? `  <span style="color:${VWAP}">VWAP ${(vwapByTime.get(b.time) ?? lastVwap).toFixed(2)}</span>` : "") +
+    indLegend(bar ? b.time : null);
+}
+chart.subscribeCrosshairMove((p) => {
+  const b = p && p.seriesData ? p.seriesData.get(candles) : null;
+  showLegend(b && b.open != null ? { ...b, volume: barsByTime.get(b.time)?.volume } : null);
+  const t = b && b.open != null ? b.time : null;
+  showPaneHeads(t);
+  Object.values(panes).forEach((pn) => {   // mirror the crosshair's time line onto the lower panels
+    try { if (t != null) { const s0 = Object.values(pn.s)[0]; pn.chart.setCrosshairPosition(0, t, s0); } else pn.chart.clearCrosshairPosition(); } catch (e) {}
+  });
+});
+
+function fmtCell(v) {
+  const a = Math.abs(v), sg = v < 0 ? "-" : "";
+  if (a >= 1) return sg + a.toFixed(a >= 10 ? 1 : 2) + "M";
+  return sg + (a * 1000).toFixed(1) + "K";
+}
+function renderHeat(d) {
+  const hm = d.heatmap; if (!hm) return;
+  // drop expirations with essentially no positioning in range (e.g. newly listed dailies)
+  const keep = hm.expirations.map((e, i) => hm.rows.some((r) => Math.abs(r.cells[i]) >= 0.05));
+  const exps = hm.expirations.filter((e, i) => keep[i]);
+  const rows = hm.rows.map((r) => ({ strike: r.strike, cells: r.cells.filter((v, i) => keep[i]) }));
+  const colTot = exps.map((e, i) => rows.reduce((a, r) => a + r.cells[i], 0));
+  const grand = colTot.reduce((a, b) => a + b, 0);
+  const maxAbs = Math.max(1e-9, ...rows.flatMap((r) => r.cells.map(Math.abs)));
+  const fmtDate = (e) => new Date(e + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "2-digit" }).toUpperCase();
+  const nearest = rows.reduce((b, r) => Math.abs(r.strike - d.spot) < Math.abs(b - d.spot) ? r.strike : b, rows[0]?.strike);
+  const cell = (v, bold, scale) => {
+    const t = Math.min(1, Math.sqrt(Math.abs(v) / scale));
+    const bg = v >= 0 ? `rgba(34,197,94,${0.12 + 0.75 * t})` : `rgba(239,68,68,${0.12 + 0.75 * t})`;
+    return `<td style="background:${bg}${bold ? ";font-weight:700" : ""}">${fmtCell(v)}</td>`;
+  };
+  const totMax = Math.max(1e-9, ...colTot.map(Math.abs));
+  let html = "<table><thead><tr><th></th>" + exps.map((e) => `<th>${fmtDate(e)}</th>`).join("") + "<th>TOTAL</th></tr>" +
+    `<tr><th style="text-align:left">NET</th>` + colTot.map((v) => cell(v, true, totMax)).join("") + cell(grand, true, Math.abs(grand) || 1) + "</tr></thead><tbody>";
+  rows.forEach((r) => {
+    const tot = r.cells.reduce((a, b) => a + b, 0);
+    html += `<tr class="${r.strike === nearest ? "spot" : ""}"><td class="k">${r.strike}</td>` +
+      r.cells.map((v) => cell(v, false, maxAbs)).join("") + cell(tot, true, maxAbs) + "</tr>";
+  });
+  $("heat").innerHTML = html + "</tbody></table>";
+}
+
+// right panel: horizontal bars aligned to the chart's price axis
+function drawBars() {
+  const cv = $("bars"), side = $("side");
+  const dpr = window.devicePixelRatio || 1;
+  const W = side.clientWidth, H = side.clientHeight, CH = $("chart").clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + "px"; cv.style.height = H + "px"; }
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (!data) return;
+  const rows = data.byStrike;
+  const ys = rows.map((r) => candles.priceToCoordinate(r.strike));
+  const maxAbs = Math.max(1, ...rows.map((r) => Math.abs(r.net)));
+  const mid = W * 0.56, half = W * 0.56 - 36;
+  let step = 8;
+  for (let i = 1; i < ys.length; i++) if (ys[i] != null && ys[i - 1] != null) { step = Math.abs(ys[i] - ys[i - 1]); break; }
+  const h = Math.max(2, Math.min(14, step * 0.75));
+  ctx.strokeStyle = "#262b35"; ctx.beginPath(); ctx.moveTo(mid, 0); ctx.lineTo(mid, H); ctx.stroke();
+  ctx.font = "10.5px Segoe UI, sans-serif"; ctx.textBaseline = "middle";
+  const topSet = new Set(data.levels.map((l) => l.strike));
+  const hotSet = new Set(rows.filter((r) => r.hotCall || r.hotPut)
+    .map((r) => [r.strike, (r.callVol + r.putVol) / Math.max(r.callOI + r.putOI, 1)])
+    .sort((a, b) => b[1] - a[1]).slice(0, 5).map((x) => x[0]));
+  // value labels: every bar when there's room; when zoomed out, keep labels at least 12px apart
+  // (strongest levels get the space first)
+  const labelY = [];
+  const fits = (y) => labelY.every((v) => Math.abs(v - y) >= 12);
+  const order = rows.map((r, i) => i).sort((a, b) => (topSet.has(rows[b].strike) - topSet.has(rows[a].strike)) || Math.abs(rows[b].net) - Math.abs(rows[a].net));
+  const showVal = new Set();
+  order.forEach((i) => { const y = ys[i]; if (y != null && y >= 20 && y <= CH && fits(y)) { labelY.push(y); showVal.add(i); } });
+  rows.forEach((r, i) => {
+    const y = ys[i];
+    if (y == null || y < 20 || y > CH) return;
+    const w = (Math.abs(r.net) / maxAbs) * half;
+    ctx.fillStyle = r.net >= 0 ? POS : NEG;
+    ctx.globalAlpha = topSet.has(r.strike) ? 1 : 0.55;
+    ctx.fillRect(r.net >= 0 ? mid : mid - w, y - h / 2, w, h);
+    ctx.globalAlpha = 1;
+    if (showVal.has(i)) {
+      ctx.fillStyle = "#9aa3b2"; ctx.textAlign = "left";
+      ctx.fillText(r.strike, 4, y);
+      // value on the empty side of the bar (brighter for the top levels)
+      ctx.fillStyle = topSet.has(r.strike) ? "#d7dbe3" : "#8b93a3"; ctx.textAlign = r.net >= 0 ? "right" : "left";
+      ctx.fillText(fmtM(r.net), r.net >= 0 ? mid - 4 : mid + 4, y);
+    }
+    if (hotSet.has(r.strike)) {
+      ctx.fillStyle = "#fb923c"; ctx.textAlign = "right";
+      ctx.fillText((r.hotCall ? "C" : "") + (r.hotPut ? "P" : "") + "🔥", W - 4, y);
+    }
+  });
+  const y = candles.priceToCoordinate(data.spot);
+  if (y != null) { ctx.strokeStyle = "#e5e7eb"; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); ctx.setLineDash([]); }
+}
+// keep bars glued to the chart while you zoom/scroll
+let lastSig = "";
+(function loop() {
+  if (data && show.side) {
+    const a = candles.priceToCoordinate(data.spot), b = candles.priceToCoordinate(data.spot * 1.01);
+    const sig = `${a}|${b}|${$("side").clientHeight}|${$("side").clientWidth}`;
+    if (sig !== lastSig) { lastSig = sig; drawBars(); }
+  }
+  requestAnimationFrame(loop);
+})();
+
+let loading = 0;
+async function load(fit) {
+  const my = ++loading;
+  $("status").innerHTML = "updating…";
+  try {
+    const q = new URLSearchParams({ symbol, days: $("days").value, gamma: $("gsrc").value, tf, volw: show.volw ? 0.5 : 0, dealer: $("dmodel").value,
+                                    ext: show.ext && INTRADAY.has(tf) ? 1 : 0 });
+    const r = await fetch(`/api/gex?${q}`);
+    const d = await r.json();
+    if (my !== loading) return;              // a newer request (e.g. timeframe click) won
+    if (!r.ok || d.error) throw new Error(d.error || r.statusText);
+    if (d.stale) { $("err").textContent = "⚠ " + d.stale; $("err").style.display = "block"; }
+    else if (d.candleError) { $("err").textContent = d.candleError + " (GEX levels are still current)"; $("err").style.display = "block"; }
+    else $("err").style.display = "none";
+    render(d, fit);
+    if (window.planRefresh) window.planRefresh();
+    $("status").innerHTML = d.stale ? `<span class="dot" style="background:#f59e0b"></span>reconnecting · last data ${d.updated}`
+      : `<span class="dot"></span>${d.contracts} contracts · updated ${d.updated}`;
+  } catch (e) {
+    if (my !== loading) return;
+    $("err").textContent = "Could not load data: " + e.message;
+    $("err").style.display = "block";
+    $("status").textContent = "error";
+  }
+}
+function schedule() {
+  clearInterval(timer);
+  const s = +$("every").value;
+  if (s > 0) timer = setInterval(() => load(false), s * 1000);
+}
+
+// ---- optional live ticks (only when streaming is enabled in config.json) ----
+// regular session check for a live tick (ET clock; half-day close comes from the server)
+const etHM = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "numeric", hourCycle: "h23" });
+function tickIsExt(tSec) {
+  const ss = data && data.session; if (!ss) return false;
+  const d = new Date(tSec * 1000);
+  const [h, m] = (ss.etBased ? etHM.format(d) : `${d.getHours()}:${d.getMinutes()}`).split(":").map(Number);
+  const mm = h * 60 + m;
+  return mm < ss.open || mm >= ss.close;
+}
+function paintExt(b) {
+  if (!b.ext) return b;
+  const col = b.close >= b.open ? "#3f6f55" : "#7a4545";
+  b.color = col; b.wickColor = col; b.borderColor = col; return b;
+}
+let tickCount = 0, lastTickAt = 0, liveMsg = "";
+setInterval(() => {   // tick rate + age in the LIVE badge tooltip, to see if Schwab is sending
+  const age = lastTickAt ? Math.round((Date.now() - lastTickAt) / 1000) : null;
+  $("live").title = `${liveMsg ? liveMsg + " · " : ""}${tickCount} price updates in the last 10s` + (age != null ? ` · last ${age}s ago` : "");
+  tickCount = 0;
+}, 10000);
+function spotOnly(px) {
+  data.spot = px; checkPrice(px);
+  if ($("spotChip")) $("spotChip").textContent = px.toFixed(2);
+}
+function onTick(px, t) {
+  if (!data || !liveCandle) return;
+  tickCount++; lastTickAt = Date.now();
+  const ext = tickIsExt(Math.floor(t / 60) * 60);
+  if (tf !== "1m") {
+    // other timeframes: move the last candle until the next refresh adds the new one
+    const len = (TF_MIN[tf] || 0) * 60, bt = Math.floor(t / 60) * 60 + tzShift;
+    let inBar;
+    if (data.daily) {   // only touch the bar that contains today (never yesterday's)
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date(t * 1000));
+      const lt = String(liveCandle.time);
+      inBar = !ext && (tf === "D" ? lt === today : tf === "M" ? lt.slice(0, 7) === today.slice(0, 7)
+        : (Date.parse(today) - Date.parse(lt)) / 86400000 < 7 && today >= lt);
+    } else inBar = bt >= liveCandle.time && bt < liveCandle.time + len && (show.ext || !ext);
+    if (!inBar) { spotOnly(px); return; }
+    liveCandle.high = Math.max(liveCandle.high, px); liveCandle.low = Math.min(liveCandle.low, px); liveCandle.close = px;
+    candles.update(paintExt(liveCandle)); spotOnly(px); return;
+  }
+  const bar = Math.floor(t / 60) * 60 + tzShift;
+  if (bar < liveCandle.time) return;
+  if (ext && !show.ext) { spotOnly(px); return; }   // pre/post hidden: just update the price
+  if (bar > liveCandle.time) {
+    liveCandle = { time: bar, open: liveCandle.close, high: px, low: px, close: px, ext };
+    liveBars.push(liveCandle);
+    if (liveBars.length > 30) liveBars.shift();
+  } else {
+    if (!liveBars.includes(liveCandle)) liveBars.push(liveCandle);
+    liveCandle.high = Math.max(liveCandle.high, px); liveCandle.low = Math.min(liveCandle.low, px); liveCandle.close = px;
+  }
+  candles.update(paintExt(liveCandle));
+  data.spot = px;
+  checkPrice(px);
+  if ($("spotChip")) $("spotChip").textContent = px.toFixed(2);
+}
+function startStream() {
+  if (es) es.close();
+  liveCandle = null; liveBars = [];
+  es = new EventSource(`/api/stream?symbol=${encodeURIComponent(symbol)}`);
+  es.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.status) { $("live").style.display = m.status === "live" ? "block" : "none"; liveMsg = m.msg || ""; $("live").title = liveMsg; }
+    if (m.status === "off" && m.msg === "streaming disabled") es.close();   // streaming is off in config.json
+    if (m.price) onTick(m.price, m.t);
+  };
+  es.onerror = () => { $("live").style.display = "none"; };
+}
+
+// ---- alerts ----
+let audioCtx = null;
+function beep(up) {
+  if (!alertCfg.sound) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const notes = up ? [660, 880] : [880, 560];
+    notes.forEach((f, i) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = f; o.type = "sine";
+      g.gain.setValueAtTime(0.0001, audioCtx.currentTime + i * 0.18);
+      g.gain.exponentialRampToValueAtTime(0.25, audioCtx.currentTime + i * 0.18 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + i * 0.18 + 0.16);
+      o.connect(g).connect(audioCtx.destination); o.start(audioCtx.currentTime + i * 0.18); o.stop(audioCtx.currentTime + i * 0.18 + 0.17);
+    });
+  } catch (e) {}
+}
+function fire(key, title, detail, up) {
+  const now = Date.now();
+  if (now - (lastFired.get(key) || 0) < 5 * 60 * 1000) return;   // 5-minute cooldown per level
+  lastFired.set(key, now);
+  const when = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  alertLog.unshift(`<div><b>${when}</b> ${title} <span>${detail}</span></div>`);
+  alertLog = alertLog.slice(0, 40);
+  $("alertLog").innerHTML = alertLog.join("");
+  const t = document.createElement("div");
+  t.className = "toast"; t.style.borderLeftColor = up ? "#22c55e" : "#ef4444";
+  t.innerHTML = `<b>${title}</b><small>${detail}</small>`;
+  $("toasts").prepend(t);
+  setTimeout(() => t.remove(), 9000);
+  beep(up);
+  if (alertCfg.desktop && "Notification" in window && Notification.permission === "granted") {
+    try { new Notification(title, { body: detail, silent: true }); } catch (e) {}
+  }
+}
+function alertLevels(d) {
+  const L = [];
+  if (alertCfg.flip && d.flip) L.push(["flip", d.flip, "GEX flip"]);
+  if (alertCfg.walls && d.putWall) L.push(["pw", d.putWall.strike, "Put wall"]);
+  if (alertCfg.walls && d.callWall) L.push(["cw", d.callWall.strike, "Call wall"]);
+  if (alertCfg.levels) d.levels.slice(0, 4).forEach((l) => L.push(["lv" + l.strike, l.strike, `GEX level ${fmtM(l.net)}`]));
+  if (alertCfg.pd && d.pdh) L.push(["pdh", d.pdh, "PDH"]);
+  if (alertCfg.pd && d.pdl) L.push(["pdl", d.pdl, "PDL"]);
+  if (alertCfg.em && d.emBands?.daily) { L.push(["emu", d.emBands.daily.upper, "EM day high"]); L.push(["eml", d.emBands.daily.lower, "EM day low"]); }
+  if (alertCfg.em && d.emBands?.weekly) { L.push(["ewu", d.emBands.weekly.upper, "EM week high"]); L.push(["ewl", d.emBands.weekly.lower, "EM week low"]); }
+  return L;
+}
+function checkPrice(spot) {
+  if (!alertsOn || !data || prevSpot == null || spot === prevSpot) { prevSpot = spot; return; }
+  for (const [key, lvl, name] of alertLevels(data)) {
+    const up = prevSpot < lvl && spot >= lvl, dn = prevSpot > lvl && spot <= lvl;
+    if (up || dn) fire(`${symbol}:${key}:${lvl}`, `${symbol} ${up ? "▲ crossed above" : "▼ crossed below"} ${name} ${(+lvl).toFixed(2)}`,
+      `Price ${spot.toFixed(2)}`, up);
+  }
+  prevSpot = spot;
+}
+function checkAlerts(d) {
+  if (alertsOn && alertCfg.changes && prevData && prevData.symbol === d.symbol) {
+    const p = prevData;
+    if (p.putWall && d.putWall && p.putWall.strike !== d.putWall.strike)
+      fire(`${symbol}:pwmove:${d.putWall.strike}`, `${symbol} put wall moved ${p.putWall.strike} → ${d.putWall.strike}`, `Net GEX ${fmtM(d.netGEX)}`, d.putWall.strike > p.putWall.strike);
+    if (p.callWall && d.callWall && p.callWall.strike !== d.callWall.strike)
+      fire(`${symbol}:cwmove:${d.callWall.strike}`, `${symbol} call wall moved ${p.callWall.strike} → ${d.callWall.strike}`, `Net GEX ${fmtM(d.netGEX)}`, d.callWall.strike > p.callWall.strike);
+    if ((p.netGEX < 0) !== (d.netGEX < 0))
+      fire(`${symbol}:regime:${d.netGEX < 0}`, `${symbol} gamma regime → ${d.netGEX < 0 ? "NEGATIVE (volatile)" : "POSITIVE (calmer)"}`, `Net GEX ${fmtM(d.netGEX)}`, d.netGEX >= 0);
+  }
+  prevData = { symbol: d.symbol, putWall: d.putWall, callWall: d.callWall, netGEX: d.netGEX };
+  checkPrice(d.spot);
+}
+function setAlertsOn(on) {
+  alertsOn = on; store.set("alertsOn", on);
+  $("alertBtn").classList.toggle("on", on);
+  $("alertBtn").textContent = on ? "🔔 Alerts on" : "🔔 Alerts";
+}
+$("alertBtn").onclick = (e) => { e.stopPropagation(); $("alertPanel").classList.toggle("open"); };
+document.addEventListener("click", (e) => { if (!$("alertPanel").contains(e.target)) $("alertPanel").classList.remove("open"); });
+$("alertPanel").insertAdjacentHTML("afterbegin",
+  `<label style="font-weight:600;margin-bottom:6px"><input type="checkbox" id="alertsMaster"> Alerts on</label>`);
+$("alertsMaster").checked = alertsOn;
+$("alertsMaster").onchange = () => {
+  setAlertsOn($("alertsMaster").checked);
+  if (alertsOn) { prevSpot = data ? data.spot : null; beep(true); }   // test sound, and unlock audio
+};
+document.querySelectorAll("#alertPanel input[data-a]").forEach((cb) => {
+  cb.checked = !!alertCfg[cb.dataset.a];
+  cb.onchange = async () => {
+    alertCfg[cb.dataset.a] = cb.checked; store.set("alerts", alertCfg);
+    if (cb.dataset.a === "desktop" && cb.checked && "Notification" in window && Notification.permission !== "granted") {
+      const p = await Notification.requestPermission();
+      if (p !== "granted") { cb.checked = false; alertCfg.desktop = false; store.set("alerts", alertCfg); }
+    }
+  };
+});
+setAlertsOn(alertsOn);
+
+// ---- modes: chart / heatmap / scanner ----
+function setMode(m) {
+  document.body.classList.toggle("heatmode", m === "heat");
+  document.body.classList.toggle("scanmode", m === "scan");
+  document.body.classList.toggle("trademode", m === "trade");
+  $("viewBtn").textContent = m === "heat" ? "Chart" : "Heatmap";
+  $("scanBtn").textContent = m === "scan" ? "Chart" : "Scanner";
+  $("tradeBtn").textContent = m === "trade" ? "Chart" : "Trade";
+  clearInterval(scanTimer);
+  if (window.tradeClose) tradeClose();
+  if (m === "trade" && window.tradeOpen) tradeOpen();
+  if (m === "scan") { runScan(); scanTimer = setInterval(runScan, 60000); }
+  if (m === "chart") requestAnimationFrame(drawBars);
+}
+let scanTimer = null, scanRows = [], scanSort = store.get("scanSort", ["netGEX", 1]);
+const DEFAULT_WATCH = "QQQ, SPY, SPX, IWM, NVDA, TSLA, AAPL, MSFT, AMZN, META, GOOGL, AMD";
+$("watch").value = store.get("watch", DEFAULT_WATCH);
+async function runScan() {
+  const syms = $("watch").value.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
+  $("scanStatus").textContent = `scanning ${syms.length} symbols…`;
+  try {
+    const q = new URLSearchParams({ symbols: syms.join(","), days: $("days").value });
+    const r = await fetch(`/api/scan?${q}`); const d = await r.json();
+    scanRows = d.rows.map((x) => ({ ...x, topAbs: x.top ? Math.abs(x.top.net) : null, eventPct: x.event ? x.event.movePct : null }));
+    renderScan();
+    $("scanStatus").textContent = `updated ${d.updated} · expirations: ${$("days").selectedOptions[0].text}`;
+  } catch (e) { $("scanStatus").textContent = "scan failed: " + e.message; }
+}
+function renderScan() {
+  const [col, dir] = scanSort;
+  const rows = [...scanRows].sort((a, b) => {
+    const x = a[col], y = b[col];
+    if (x == null) return 1; if (y == null) return -1;
+    return (typeof x === "string" ? x.localeCompare(y) : x - y) * dir;
+  });
+  const pct = (v) => v == null ? "" : `<span class="dim">(${v >= 0 ? "+" : ""}${v.toFixed(2)}%)</span>`;
+  $("scanTbl").querySelector("tbody").innerHTML = rows.map((r) => r.error
+    ? `<tr data-s="${r.symbol}"><td><b>${r.symbol}</b></td><td colspan="12" class="dim" style="text-align:left">${r.error}</td></tr>`
+    : `<tr data-s="${r.symbol}">
+      <td><b>${r.symbol}</b></td><td>${r.spot.toFixed(2)}</td>
+      <td style="color:${r.netGEX < 0 ? NEG : POS}">${fmtM(r.netGEX)}</td>
+      <td><span class="pill ${r.regime === "negative" ? "neg" : "pos"}">${r.regime === "negative" ? "−γ volatile" : "+γ calm"}</span></td>
+      <td>${r.flip ? r.flip.toFixed(2) + " " + pct(r.flipPct) : '<span class="dim">out of range</span>'}</td>
+      <td>${r.callWall ?? ""} ${pct(r.callWallPct)}</td>
+      <td>${r.putWall ?? ""} ${pct(r.putWallPct)}</td>
+      <td>${r.top ? `${r.top.strike} <span style="color:${r.top.net < 0 ? NEG : POS}">${fmtM(r.top.net)}</span>` : ""}</td>
+      <td>${r.emMove != null ? `±${r.emMove} ${pct(r.emPct)}` : ""}</td>
+      <td>${r.emPos != null ? `<span class="emBar"><i style="left:${Math.max(0, Math.min(100, r.emPos))}%"></i></span> <span class="dim">${r.emPos}%</span>` : ""}</td>
+      <td>${r.atmIV}%</td>
+      <td>${r.event ? `<span style="color:#fb923c" title="Extra move priced between ${r.event.after || "now"} and ${r.event.by}">±${r.event.movePct}% <span class="dim">${r.event.by.slice(5)}</span></span>` : ""}</td>
+      <td>${r.hot || ""}</td></tr>`).join("");
+  document.querySelectorAll("#scanTbl th").forEach((th) => {
+    th.textContent = th.textContent.replace(/ [▲▼]$/, "") + (th.dataset.c === col ? (dir > 0 ? " ▲" : " ▼") : "");
+  });
+}
+document.querySelectorAll("#scanTbl th").forEach((th) => th.onclick = () => {
+  scanSort = [th.dataset.c, scanSort[0] === th.dataset.c ? -scanSort[1] : 1]; store.set("scanSort", scanSort); renderScan();
+});
+$("scanTbl").querySelector("tbody").onclick = (e) => {
+  const tr = e.target.closest("tr"); if (!tr) return;
+  setMode("chart"); setSymbol(tr.dataset.s);
+};
+$("watchSave").onclick = () => { store.set("watch", $("watch").value); runScan(); };
+$("watch").addEventListener("keydown", (e) => { if (e.key === "Enter") $("watchSave").click(); });
+$("scanBtn").onclick = () => setMode(document.body.classList.contains("scanmode") ? "chart" : "scan");
+$("tradeBtn").onclick = () => setMode(document.body.classList.contains("trademode") ? "chart" : "trade");
+
+// ---- export levels to thinkorswim / TradingView ----
+let expData = null, expFmt = store.get("expFmt", "thinkscript");
+const EXP_HELP = {
+  thinkscript: "thinkorswim: Studies → Edit Studies → Create → delete the sample code → paste → name it e.g. GEX_Levels → OK. Next day: open the study and paste the new copy over it.",
+  pine: "TradingView: Pine Editor → Open → New indicator → replace everything with this → Save → Add to chart. Next day: paste the new copy and Save.",
+};
+function showExp() {
+  document.querySelectorAll("#expBox .tab").forEach((b) => b.classList.toggle("active", b.dataset.f === expFmt));
+  $("expText").value = expData ? expData[expFmt] : "loading…";
+  $("expHelp").innerHTML = EXP_HELP[expFmt] + (expData ? `<br>Also saved to: ${expData.folder}` : "");
+}
+$("expBtn").onclick = async () => {
+  $("expModal").classList.add("open"); expData = null; showExp();
+  try {
+    const r = await fetch(`/api/export?${new URLSearchParams({ symbol, days: $("days").value, dealer: $("dmodel").value })}`);
+    const d = await r.json(); if (!r.ok || d.error) throw new Error(d.error);
+    expData = d; showExp();
+  } catch (e) { $("expText").value = "Export failed: " + e.message; }
+};
+document.querySelectorAll("#expBox .tab").forEach((b) => b.onclick = () => { expFmt = b.dataset.f; store.set("expFmt", expFmt); showExp(); });
+$("expCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("expText").value); } catch (e) { $("expText").select(); document.execCommand("copy"); }
+  $("expCopy").textContent = "Copied ✓"; setTimeout(() => $("expCopy").textContent = "Copy", 1500);
+};
+$("expClose").onclick = () => $("expModal").classList.remove("open");
+$("expModal").onclick = (e) => { if (e.target.id === "expModal") $("expModal").classList.remove("open"); };
+
+// ---- your positions (read-only) for the chart lines ----
+async function loadPositions() {
+  try {
+    const r = await fetch("/api/positions"); const d = await r.json();
+    myPos = r.ok && !d.error ? d : null;
+  } catch (e) { myPos = null; }
+  if (data) drawLevels();
+}
+function schedulePositions() {
+  clearInterval(posTimer);
+  if (show.pos) { loadPositions(); posTimer = setInterval(loadPositions, 60000); }
+  else { myPos = null; if (data) drawLevels(); }
+}
+schedulePositions();
+
+// ---- controls ----
+function setSymbol(s) {
+  symbol = s.toUpperCase().trim();
+  prevSpot = null; prevData = null;
+  store.set("symbol", symbol);
+  document.querySelectorAll("button.sym").forEach((b) => b.classList.toggle("active", b.dataset.s === symbol));
+  liveCandle = null; liveBars = [];
+  load(true);
+  startStream();
+  if (window.tradeSymbolChanged) tradeSymbolChanged();
+}
+function setTf(t) {
+  tf = t; store.set("tf", tf);
+  document.querySelectorAll("button.tf").forEach((b) => b.classList.toggle("active", b.dataset.tf === tf));
+  liveCandle = null; liveBars = [];
+  load(true);
+}
+document.querySelectorAll("button.sym").forEach((b) => b.onclick = () => setSymbol(b.dataset.s));
+document.querySelectorAll("button.tf").forEach((b) => b.onclick = () => setTf(b.dataset.tf));
+$("symIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.value) setSymbol(e.target.value); });
+$("days").onchange = () => { store.set("days", $("days").value); load(false); if (window.tradeSymbolChanged) tradeSymbolChanged(); };
+$("gsrc").onchange = () => { store.set("gsrc", $("gsrc").value); load(false); };
+$("dmodel").onchange = () => { store.set("dmodel", $("dmodel").value); load(false); if (window.tradeSymbolChanged) tradeSymbolChanged(); };
+$("every").onchange = () => { store.set("every", $("every").value); schedule(); };
+$("refresh").onclick = () => load(false);
+$("viewBtn").onclick = () => setMode(document.body.classList.contains("heatmode") ? "chart" : "heat");
+document.querySelectorAll("label.tg input").forEach((cb) => {
+  cb.checked = !!show[cb.dataset.k];
+  cb.onchange = () => {
+    show[cb.dataset.k] = cb.checked; store.set("show", show);
+    document.body.classList.toggle("noside", !show.side);
+    document.body.classList.toggle("showhist", !!show.hist);
+    if (cb.dataset.k === "volw" || cb.dataset.k === "ext") { load(cb.dataset.k === "ext"); return; }
+    if (cb.dataset.k === "pos") schedulePositions();
+    if (data) render(data, false);
+  };
+});
+document.body.classList.toggle("noside", !show.side);
+document.body.classList.toggle("showhist", !!show.hist);
+document.querySelectorAll("button.tf").forEach((b) => b.classList.toggle("active", b.dataset.tf === tf));
+setSymbol(symbol);
+schedule();
+</script>
+<script src="/static/trade.js"></script>
+<script src="/static/plan.js"></script>
+</body>
+</html>
