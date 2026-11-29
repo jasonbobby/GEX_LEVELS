@@ -317,14 +317,14 @@ def game_plan(r, bars5, phase, today, ll_stats=None, setups=None, mins_to_close=
         return [z["price"] for z in zs if z]
     if pos and not near_flip:
         if Sx and Rx:
-            sc.append({"title": f"Holds between {p2(Sx['price'])} and {p2(Rx['price'])}", "side": "range",
+            sc.append({"title": f"Holds between {p2(Sx['price'])} and {p2(Rx['price'])}", "side": "range", "edgeKind": "Bounce|long",
                        "text": (f"Buy dips into {p2(Sx['price'])} ({Sx['label'].split(' · ')[0]}) and sell rips into {p2(Rx['price'])} ({Rx['label'].split(' · ')[0]}). "
                                 "Best in the first half of the day; take profits in the middle of the range."),
                        "entry": Sx["price"], "stop": round(Sx["price"] - buf, 2), "targets": [round((Sx["price"] + Rx["price"]) / 2, 2), Rx["price"]],
                        "invalidation": f"5-min close below {p2(Sx['price'] - buf)}"})
         if Sx:
             nxt = [z for z in (S2, S3) if z and z["price"] < Sx["price"]]
-            sc.append({"title": f"Breaks below {p2(Sx['price'])}", "side": "short",
+            sc.append({"title": f"Breaks below {p2(Sx['price'])}", "side": "short", "edgeKind": "Breakdown|short",
                        "text": ("Support gives way" + (" and price drops under the flip: the regime turns volatile, moves can speed up."
                                 if flip and Sx["price"] <= flip + 1e-9 else ": look for the next support.")),
                        "entry": round(Sx["price"] - 0.0005 * spot, 2), "stop": round(Sx["price"] + buf, 2), "targets": tgt(*nxt)[:2],
@@ -332,7 +332,7 @@ def game_plan(r, bars5, phase, today, ll_stats=None, setups=None, mins_to_close=
         if Rx:
             nxt = [z for z in (R2, R3) if z and z["price"] > Rx["price"]]
             wall = "callwall" in Rx["kinds"]
-            sc.append({"title": f"Breaks above {p2(Rx['price'])}", "side": "long",
+            sc.append({"title": f"Breaks above {p2(Rx['price'])}", "side": "long", "edgeKind": "Breakout|long",
                        "text": ("Breaks above the call wall often stall in positive gamma: wait for a hold or retest before buying."
                                 if wall else "Resistance gives way: look for the next level up."),
                        "entry": round(Rx["price"] + 0.0005 * spot, 2), "stop": round(Rx["price"] - buf, 2), "targets": tgt(*nxt)[:2],
@@ -341,24 +341,24 @@ def game_plan(r, bars5, phase, today, ll_stats=None, setups=None, mins_to_close=
         if near_flip and flip:
             up = [z for z in (R1, R2) if z and z["price"] > flip]
             dn = [z for z in (S1, S2) if z and z["price"] < flip]
-            sc.append({"title": f"5-min close above the flip {p2(flip)}", "side": "long",
+            sc.append({"title": f"5-min close above the flip {p2(flip)}", "side": "long", "edgeKind": "Flip reclaim|long",
                        "text": "Back into positive gamma: moves calm down, dips tend to get bought.",
                        "entry": round(flip + 0.0005 * spot, 2), "stop": round(flip - buf, 2), "targets": tgt(*up)[:2],
                        "invalidation": f"back below {p2(flip - buf)}"})
-            sc.append({"title": f"5-min close below the flip {p2(flip)}", "side": "short",
+            sc.append({"title": f"5-min close below the flip {p2(flip)}", "side": "short", "edgeKind": "Flip loss|short",
                        "text": "Into negative gamma: breaks can run, don't buy the first dip.",
                        "entry": round(flip - 0.0005 * spot, 2), "stop": round(flip + buf, 2), "targets": tgt(*dn)[:2],
                        "invalidation": f"back above {p2(flip + buf)}"})
         else:
             if Sx:
                 nxt = [z for z in (S2, S3) if z and z["price"] < Sx["price"]]
-                sc.append({"title": f"Breaks below {p2(Sx['price'])}", "side": "short",
+                sc.append({"title": f"Breaks below {p2(Sx['price'])}", "side": "short", "edgeKind": "Breakdown|short",
                            "text": "Negative gamma: a break can speed up. Go with it after a 5-min close below, not before.",
                            "entry": round(Sx["price"] - 0.0005 * spot, 2), "stop": round(Sx["price"] + buf, 2), "targets": tgt(*nxt)[:2],
                            "invalidation": f"back above {p2(Sx['price'] + buf)}"})
             if Rx:
                 nxt = [z for z in (R2, R3) if z and z["price"] > Rx["price"]]
-                sc.append({"title": f"Reclaims {p2(Rx['price'])}", "side": "long",
+                sc.append({"title": f"Reclaims {p2(Rx['price'])}", "side": "long", "edgeKind": "Breakout|long",
                            "text": ("Back above the flip: shorts cover and the regime calms." if flip and Rx["price"] >= flip - 1e-9
                                     else "A squeeze higher: negative gamma can push it fast toward the next level."),
                            "entry": round(Rx["price"] + 0.0005 * spot, 2), "stop": round(Rx["price"] - buf, 2), "targets": tgt(*nxt)[:2],
@@ -477,7 +477,8 @@ def detect_setups(r, bars5, zones, phase, today=None):
         out.append({"kind": kind, "side": side, "dir": "call" if side == "long" else "put",
                     "level": z["price"] if z else None, "levelLabel": z["label"] if z else "",
                     "entry": round(entry, 2), "stop": round(stop, 2), "target": target, "targetLabel": tz["label"],
-                    "rr": rr(entry, stop, target), "why": why, "time": b["time"]})
+                    "rr": rr(entry, stop, target), "why": why, "time": b["time"],
+                    "stars": z["stars"] if z else None, "regime": "pos" if pos else "neg"})
 
     for z in strong:
         lvl = z["price"]
@@ -527,6 +528,9 @@ def detect_setups(r, bars5, zones, phase, today=None):
     return sorted(best.values(), key=lambda s: -(s["rr"] or 0))
 
 
+HOLD_SECONDS = 90 * 60   # a setup is followed for 18 five-minute bars after the signal bar
+
+
 class SetupTracker:
     """Remembers today's setups so they don't flicker, and tracks whether each hit its target or stop."""
 
@@ -550,6 +554,8 @@ class SetupTracker:
             for b in sb:
                 if b["time"] <= s["seen"]:
                     continue
+                if b["time"] > s["seen"] + HOLD_SECONDS:
+                    break   # outside the 90-minute window (same rule as the edge tracker)
                 if s["side"] == "long":
                     if b["low"] <= s["stop"]:
                         s["status"] = "stopped"; break
@@ -560,7 +566,7 @@ class SetupTracker:
                         s["status"] = "stopped"; break
                     if b["low"] <= s["target"]:
                         s["status"] = "target hit"; break
-            if s["status"] == "active" and sb and sb[-1]["time"] - s["seen"] > 90 * 60:
+            if s["status"] == "active" and sb and sb[-1]["time"] >= s["seen"] + HOLD_SECONDS:
                 s["status"] = "expired"
         items = sorted(st["items"].values(), key=lambda s: -s["seen"])
         return items[:12]

@@ -3,8 +3,15 @@
 <head>
 <meta charset="utf-8">
 <title>GEX Levels</title>
-<link rel="icon" href="data:,">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.ico">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="GEX Levels">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <script src="/static/lightweight-charts.standalone.production.js"></script>
 <script src="/static/indicators.js"></script>
 <style>
@@ -35,7 +42,11 @@
   label.tg:has(input:checked) { color: var(--text); }
   label.tg i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; }
   .spacer { flex: 1; }
-  .status { color: var(--muted); font-size: 12px; }
+  .status { color: var(--muted); font-size: 12px; white-space: nowrap; transition: color .3s; }
+  #refresh.spin { animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #status { min-width: 210px; transition: opacity .2s; }
+  #status.busy { opacity: .45; }
   .status .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%;
     background: var(--up); margin-right: 5px; vertical-align: 1px; }
   #live { display: none; font-weight: 600; color: var(--up); margin-right: 10px; }
@@ -192,6 +203,7 @@
   footer { padding: 5px 14px; color: var(--muted); font-size: 11.5px; border-top: 1px solid var(--line); }
   #err { display: none; background: #3b0d0d; color: #fecaca; padding: 8px 14px; border-bottom: 1px solid #7f1d1d; }
 </style>
+<link rel="stylesheet" href="/static/mobile.css">
 </head>
 <body>
 <header>
@@ -294,7 +306,7 @@
   <div id="trade">
     <div id="tCards"></div>
     <div id="tTop"><div id="tTabs"><button data-t="planner">① Trade planner</button> <button data-t="spreads">② Spread builder</button> <button data-t="chain">③ Option chain</button>
-      <button data-t="positions">④ My positions</button> <button data-t="flow">⑤ Flow</button> <button data-t="levels">⑥ Level log</button></div>
+      <button data-t="positions">④ My positions</button> <button data-t="flow">⑤ Flow</button> <button data-t="levels">⑥ Level log</button> <button data-t="edge" title="Which setups have actually made money, and whether options are cheap or rich">⑦ Edge</button></div>
       <div class="spacer"></div><span class="dim" id="tStatus"></span></div>
     <div id="tBody"></div>
   </div>
@@ -611,6 +623,7 @@ function updIndBtn() {
 $("indBtn").onclick = (e) => {
   e.stopPropagation();
   const r = $("indBtn").getBoundingClientRect();
+  $("indPanel").style.position = "fixed";
   $("indPanel").style.top = r.bottom + 6 + "px";
   $("indPanel").style.left = Math.max(8, Math.min(r.left, window.innerWidth - 400)) + "px";
   $("indPanel").classList.toggle("open");
@@ -957,12 +970,14 @@ let lastSig = "";
 })();
 
 let loading = 0;
-async function load(fit) {
+async function load(fit, fresh) {
   const my = ++loading;
-  $("status").innerHTML = "updating…";
+  // background refresh: keep the text (changing it made the toolbar re-wrap and the page blink); just dim it
+  $("status").classList.add("busy");
   try {
     const q = new URLSearchParams({ symbol, days: $("days").value, gamma: $("gsrc").value, tf, volw: show.volw ? 0.5 : 0, dealer: $("dmodel").value,
                                     ext: show.ext && INTRADAY.has(tf) ? 1 : 0 });
+    if (fresh) q.set("fresh", "1");      // the ↻ button: skip the server's short cache
     const r = await fetch(`/api/gex?${q}`);
     const d = await r.json();
     if (my !== loading) return;              // a newer request (e.g. timeframe click) won
@@ -974,11 +989,13 @@ async function load(fit) {
     if (window.planRefresh) window.planRefresh();
     $("status").innerHTML = d.stale ? `<span class="dot" style="background:#f59e0b"></span>reconnecting · last data ${d.updated}`
       : `<span class="dot"></span>${d.contracts} contracts · updated ${d.updated}`;
+    $("status").classList.remove("busy");
   } catch (e) {
     if (my !== loading) return;
     $("err").textContent = "Could not load data: " + e.message;
     $("err").style.display = "block";
     $("status").textContent = "error";
+    $("status").classList.remove("busy");
   }
 }
 function schedule() {
@@ -1133,7 +1150,21 @@ function setAlertsOn(on) {
   $("alertBtn").classList.toggle("on", on);
   $("alertBtn").textContent = on ? "🔔 Alerts on" : "🔔 Alerts";
 }
-$("alertBtn").onclick = (e) => { e.stopPropagation(); $("alertPanel").classList.toggle("open"); };
+$("alertBtn").onclick = (e) => {
+  e.stopPropagation();
+  const r = $("alertBtn").getBoundingClientRect();     // open just below the button (the top bar can wrap to 2 rows)
+  $("alertPanel").style.position = "fixed";
+  $("alertPanel").style.top = Math.round(r.bottom + 6) + "px";
+  const w = $("alertPanel").offsetWidth || 330;          // keep it fully on screen
+  $("alertPanel").style.right = "auto";
+  $("alertPanel").style.left = Math.round(Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8)) + "px";
+  $("alertPanel").classList.toggle("open");
+};
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  $("alertPanel").classList.remove("open"); $("indPanel").classList.remove("open");
+  if ($("expModal").classList.contains("open")) $("expModal").classList.remove("open");
+});
 document.addEventListener("click", (e) => { if (!$("alertPanel").contains(e.target)) $("alertPanel").classList.remove("open"); });
 $("alertPanel").insertAdjacentHTML("afterbegin",
   `<label style="font-weight:600;margin-bottom:6px"><input type="checkbox" id="alertsMaster"> Alerts on</label>`);
@@ -1169,7 +1200,7 @@ function setMode(m) {
   if (m === "chart") requestAnimationFrame(drawBars);
 }
 let scanTimer = null, scanRows = [], scanSort = store.get("scanSort", ["netGEX", 1]);
-const DEFAULT_WATCH = "QQQ, SPY, SPX, IWM, NVDA, TSLA, AAPL, MSFT, AMZN, META, GOOGL, AMD";
+const DEFAULT_WATCH = "QQQ, SPY, SPX, IWM, NVDA, MRVL, TSLA, AAPL, MSFT, AMZN, META, GOOGL, AMD";
 $("watch").value = store.get("watch", DEFAULT_WATCH);
 async function runScan() {
   const syms = $("watch").value.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
@@ -1286,8 +1317,23 @@ $("symIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.targe
 $("days").onchange = () => { store.set("days", $("days").value); load(false); if (window.tradeSymbolChanged) tradeSymbolChanged(); };
 $("gsrc").onchange = () => { store.set("gsrc", $("gsrc").value); load(false); };
 $("dmodel").onchange = () => { store.set("dmodel", $("dmodel").value); load(false); if (window.tradeSymbolChanged) tradeSymbolChanged(); };
-$("every").onchange = () => { store.set("every", $("every").value); schedule(); };
-$("refresh").onclick = () => load(false);
+$("every").onchange = () => {
+  store.set("every", $("every").value); schedule();
+  if (document.body.classList.contains("trademode") && window.tradeOpen) window.tradeOpen();   // apply to the Trade view too
+};
+$("refresh").onclick = async () => {
+  const b = $("refresh");
+  if (b.disabled) return;
+  b.disabled = true; b.classList.add("spin");
+  const jobs = [load(false, true)];
+  // refresh whatever else is open too
+  if (document.body.classList.contains("trademode") && window.tradeOpen) jobs.push(window.tradeOpen());
+  if (window.planRefresh) jobs.push(Promise.resolve(window.planRefresh()));
+  try { await Promise.all(jobs); } catch (e) { /* each part shows its own error */ }
+  b.classList.remove("spin"); b.disabled = false;
+  const st = $("status"), old = st.style.color;
+  st.style.color = "#4ade80"; setTimeout(() => (st.style.color = old), 1200);   // brief "just refreshed" flash
+};
 $("viewBtn").onclick = () => setMode(document.body.classList.contains("heatmode") ? "chart" : "heat");
 document.querySelectorAll("label.tg input").forEach((cb) => {
   cb.checked = !!show[cb.dataset.k];
@@ -1308,5 +1354,9 @@ schedule();
 </script>
 <script src="/static/trade.js"></script>
 <script src="/static/plan.js"></script>
+<script src="/static/edge.js"></script>
+<script src="/static/extras.js"></script>
+<script src="/static/opps.js"></script>
+<script src="/static/phone.js"></script>
 </body>
 </html>

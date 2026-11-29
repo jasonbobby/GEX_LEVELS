@@ -22,6 +22,41 @@ def _bs_gamma(s, k, iv, t):
     return np.exp(-0.5 * d1 * d1) / (SQRT2PI * s * st)
 
 
+def _ncdf(x):
+    return 0.5 * (1.0 + np.vectorize(math.erf)(np.asarray(x, dtype=float) / math.sqrt(2.0)))
+
+
+def _bs_delta(s, k, iv, t, is_call):
+    """Black-Scholes delta (no rates/dividends), vectorised."""
+    st = iv * np.sqrt(t)
+    d1 = (np.log(s / k) + 0.5 * iv * iv * t) / st
+    nd = _ncdf(d1)
+    return np.where(is_call, nd, nd - 1.0)
+
+
+def _bs_vanna(s, k, iv, t):
+    """d(delta)/d(vol), vol as a decimal (same for calls and puts)."""
+    st = iv * np.sqrt(t)
+    d1 = (np.log(s / k) + 0.5 * iv * iv * t) / st
+    d2 = d1 - st
+    return -np.exp(-0.5 * d1 * d1) / SQRT2PI * d2 / iv
+
+
+def third_friday(y, m):
+    from datetime import date as _d
+    first = _d(y, m, 1)
+    return first.replace(day=1 + (4 - first.weekday()) % 7 + 14)
+
+
+def expiry_kind(exp: str) -> str:
+    """'quarterly' / 'monthly' OPEX (third Friday), else ''."""
+    from datetime import date as _d
+    d = _d.fromisoformat(exp)
+    if d == third_friday(d.year, d.month):
+        return "quarterly" if d.month in (3, 6, 9, 12) else "monthly"
+    return ""
+
+
 def _years_to_expiry(contract, now):
     exp = contract.get("expirationDate")
     if exp:
@@ -243,7 +278,8 @@ def compute(chain: dict, max_days: int = 30, range_pct: float = 0.06,
             hot_ratio: float = 2.0, hot_min_vol: float = 5000,
             top_n: int = 6, now: datetime | None = None,
             gamma_source: str = "schwab", vol_weight: float = 0.0,
-            dealer: dict | None = None, flow_today: dict | None = None) -> dict:
+            dealer: dict | None = None, flow_today: dict | None = None,
+            charm_until: datetime | None = None) -> dict:
     """dealer: None = standard assumption (dealers long calls, short puts). Otherwise the flow-adjusted
     estimate {osi: (customers long, customers short)} from dealer.py; flow_today {osi: {"buy","sell"}}
     signs today's volume when vol_weight > 0."""
@@ -375,9 +411,17 @@ def compute(chain: dict, max_days: int = 30, range_pct: float = 0.06,
     # ---- walls and top levels ----
     call_wall = max(by_strike, key=lambda r: r["call"]) if by_strike else None
     put_wall = min(by_strike, key=lambda r: r["put"]) if by_strike else None
+    # with the flow-adjusted dealer book, calls can net negative (or puts positive) everywhere:
+    # then there is no real wall on that side, rather than a misleading "least bad" strike
+    if call_wall and call_wall["call"] <= 0:
+        call_wall = None
+    if put_wall and put_wall["put"] >= 0:
+        put_wall = None
     top = sorted(by_strike, key=lambda r: abs(r["net"]), reverse=True)[:top_n]
 
     exps = sorted({r["exp"] for r in rows})
+    greeks = dealer_greeks(spot, strike, iv, t, mult, is_call, qty * sgn, dg, exp_arr, grid, range_pct, sgn, qty,
+                           now or datetime.now(timezone.utc), charm_until)
     if flip is None:
         regime_note = "flip outside range"
     else:
@@ -407,4 +451,156 @@ def compute(chain: dict, max_days: int = 30, range_pct: float = 0.06,
         "prevClose": (lambda v: None if v != v else v)(_num((chain.get("underlying") or {}).get("close"))),
         "heatmap": {"expirations": exps_sorted, "rows": heat},
         "contracts": len(rows),
+        **greeks,
     }
+
+
+CHARM_FLOOR = 30 * 60 / (365 * 86400)   # charm for contracts expiring at the horizon: measured to 30 min before
+
+
+def dealer_greeks(spot, strike, iv, t, mult, is_call, pos, dg, exp_arr, grid, range_pct, sgn, qty, now, charm_until):
+    """Gamma roll-off by expiration, plus vanna and charm hedging flows.
+
+    pos: dealer position in contracts (signed; + = dealers long). Flows are the dealers' HEDGE trades in the
+    underlying, in $ millions: + = dealers buy, - = dealers sell.
+    - vanna: hedge flow if every option's IV falls 1 point (IV crush after an event, or a calm rally).
+    - charm: hedge flow from time passing alone (price and IV unchanged) until `charm_until` (the close).
+    """
+    out = {}
+    # ---------------- vanna: IV -1 pt -> option delta changes by -vanna*0.01; hedge = +pos*mult*vanna*0.01*S
+    vanna = _bs_vanna(spot, strike, iv, t)
+    vanna_flow = pos * mult * vanna * 0.01 * spot / 1e6
+    # ---------------- charm: delta at the horizon minus delta now, hedge = -(change in dealer delta)
+    if charm_until is None:
+        charm_until = now
+    h = max((charm_until - now).total_seconds(), 0.0) / (365 * 86400)
+    t_end = np.maximum(t - h, np.minimum(t, CHARM_FLOOR))
+    d_now = _bs_delta(spot, strike, iv, t, is_call)
+    d_end = _bs_delta(spot, strike, iv, t_end, is_call)
+    charm_flow = -pos * mult * (d_end - d_now) * spot / 1e6
+
+    exps = sorted(np.unique(exp_arr).tolist())
+    absg = np.abs(dg)
+    tot_abs = float(absg.sum()) or 1.0
+    by_exp = []
+    for e in exps:
+        m = exp_arr == e
+        by_exp.append({"exp": e, "kind": expiry_kind(e), "net": round(float(dg[m].sum()), 1),
+                       "share": round(float(absg[m].sum()) / tot_abs, 4),
+                       "vanna": round(float(vanna_flow[m].sum()), 1), "charm": round(float(charm_flow[m].sum()), 1)})
+    out["vannaFlow"] = round(float(vanna_flow.sum()), 1)
+    out["charmFlow"] = round(float(charm_flow.sum()), 1)
+    out["charmHours"] = round(h * 365 * 24, 2)
+
+    # per-strike vanna / charm near the money (for the table)
+    lo, hi = spot * (1 - range_pct), spot * (1 + range_pct)
+    ks = np.unique(strike[(strike >= lo) & (strike <= hi)])
+    rows = []
+    for k in ks:
+        m = strike == k
+        rows.append({"strike": float(k), "vanna": round(float(vanna_flow[m].sum()), 2),
+                     "charm": round(float(charm_flow[m].sum()), 2), "gex": round(float(dg[m].sum()), 2)})
+    out["greekStrikes"] = rows
+
+    # ---------------- roll-off: what's left after the nearest expiration expires
+    roll = {"byExp": by_exp}
+    if exps:
+        first = exps[0]
+        keep = exp_arr != first
+        roll["nearest"] = {"exp": first, "share": by_exp[0]["share"], "kind": by_exp[0]["kind"]}
+        # share expiring by this Friday (inclusive)
+        from datetime import date as _d, timedelta as _td
+        d0 = _d.fromisoformat(first)
+        fri = d0 + _td(days=(4 - d0.weekday()) % 7)
+        roll["byFriday"] = {"date": fri.isoformat(),
+                            "share": round(sum(x["share"] for x in by_exp if x["exp"] <= fri.isoformat()), 4)}
+        opex = [x for x in by_exp if x["kind"]]
+        if opex:
+            roll["nextOpex"] = {"exp": opex[0]["exp"], "kind": opex[0]["kind"], "share": opex[0]["share"],
+                                "byThen": round(sum(x["share"] for x in by_exp if x["exp"] <= opex[0]["exp"]), 4)}
+        if keep.any():
+            dgk = dg * keep
+            # walls / flip without the nearest expiration
+            m_rng = (strike >= lo) & (strike <= hi)
+            cw = pw = None
+            best_c, best_p = 0.0, 0.0
+            for k in ks:
+                m = (strike == k) & keep
+                c = float(dgk[m & is_call].sum())
+                p = float(dgk[m & ~is_call].sum())
+                if c > best_c:
+                    best_c, cw = c, float(k)
+                if p < best_p:
+                    best_p, pw = p, float(k)
+            prof = []
+            for g in grid:
+                prof.append(float((qty[keep] * mult[keep] * _bs_gamma(g, strike[keep], iv[keep], t[keep])
+                                   * g * g * 0.01 / 1e6 * sgn[keep]).sum()))
+            flips = [float(grid[i - 1] + (grid[i] - grid[i - 1]) * (-prof[i - 1]) / (prof[i] - prof[i - 1]))
+                     for i in range(1, len(grid)) if (prof[i - 1] < 0) != (prof[i] < 0)]
+            fl = min(flips, key=lambda x: abs(x - spot)) if flips else None
+            roll["after"] = {"callWall": cw, "putWall": pw, "flip": round(fl, 2) if fl else None,
+                             "netGEX": round(float(dgk.sum()), 1), "inRange": bool(m_rng.any())}
+    out["rolloff"] = roll
+    return out
+
+
+def iv_surface(chain: dict, now: datetime | None = None, max_days: int = 60) -> dict:
+    """Skew and term structure from the chain: ATM IV, 25-delta put/call IV and the risk reversal per expiration,
+    plus the out-of-the-money IV smile for two expirations (nearest and about 30 days)."""
+    now = now or datetime.now(timezone.utc)
+    spot = float(chain.get("underlyingPrice") or (chain.get("underlying") or {}).get("last") or 0)
+    if spot <= 0:
+        raise ValueError("Chain has no underlying price")
+    rows = [r for r in flatten_chain(chain, max_days, now) if r["iv"] == r["iv"]]
+    if not rows:
+        raise ValueError("No contracts with implied volatility")
+    exps = sorted({r["exp"] for r in rows})
+    term, smiles = [], {}
+    for e in exps:
+        rs = [r for r in rows if r["exp"] == e]
+        t = max(r["t"] for r in rs)
+        # out-of-the-money side only: puts below spot, calls at/above
+        otm = sorted([r for r in rs if (r["side"] == "P" and r["strike"] < spot) or (r["side"] == "C" and r["strike"] >= spot)],
+                     key=lambda r: r["strike"])
+        if len(otm) < 5:
+            continue
+        near = sorted(rs, key=lambda r: abs(r["strike"] - spot))[:4]
+        atm = sorted(r["iv"] for r in near)
+        atm_iv = (atm[1] + atm[2]) / 2 if len(atm) >= 4 else atm[len(atm) // 2]
+        # drop junk prints far from the ATM level
+        otm = [r for r in otm if 0.4 * atm_iv < r["iv"] < 3.0 * atm_iv]
+
+        def iv_at_delta(side, target):
+            pts = []
+            for r in otm:
+                if r["side"] != side:
+                    continue
+                d = float(_bs_delta(spot, r["strike"], r["iv"], r["t"], side == "C"))
+                pts.append((abs(d), r["iv"]))
+            pts.sort()
+            for (d1, v1), (d2, v2) in zip(pts, pts[1:]):
+                if d1 <= target <= d2 and d2 > d1:
+                    return v1 + (v2 - v1) * (target - d1) / (d2 - d1)
+            return None
+
+        p25, c25 = iv_at_delta("P", 0.25), iv_at_delta("C", 0.25)
+        dte = (datetime.fromisoformat(e).date() - now.astimezone().date()).days
+        term.append({"exp": e, "dte": dte, "kind": expiry_kind(e), "atm": round(atm_iv * 100, 2),
+                     "put25": round(p25 * 100, 2) if p25 else None, "call25": round(c25 * 100, 2) if c25 else None,
+                     "rr25": round((p25 - c25) * 100, 2) if p25 and c25 else None,
+                     "move": round(spot * atm_iv * math.sqrt(t), 2)})
+        smiles[e] = [{"strike": r["strike"], "iv": round(r["iv"] * 100, 2), "side": r["side"],
+                      "m": round(r["strike"] / spot - 1, 4)} for r in otm if abs(r["strike"] / spot - 1) <= 0.08]
+    if not term:
+        raise ValueError("Not enough strikes to measure the skew")
+    front = term[0]
+    month = min(term, key=lambda x: abs(x["dte"] - 30))
+    shape = None
+    if len(term) >= 2:
+        back = month if month is not front else term[-1]
+        diff = front["atm"] - back["atm"]
+        shape = "inverted" if diff > 1.0 else "flat" if diff > -1.0 else "normal"
+    return {"spot": round(spot, 2), "term": term, "front": front["exp"], "month": month["exp"],
+            "smile": {"front": smiles.get(front["exp"], []), "month": smiles.get(month["exp"], [])},
+            "shape": shape, "rr25": month.get("rr25"), "atm30": month["atm"]}
