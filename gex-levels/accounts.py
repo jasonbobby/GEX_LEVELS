@@ -138,7 +138,7 @@ def snapshot(client) -> dict:
             t["greeks"] = False
     for t in totals.values():
         t["dollarDelta"] = t["delta"] * t["undPrice"] if t["undPrice"] else None
-    return {"accounts": out_accounts, "positions": rows, "totals": sorted(totals.values(), key=lambda x: -abs(x["dollarDelta"]))}
+    return {"accounts": out_accounts, "positions": rows, "totals": sorted(totals.values(), key=lambda x: -abs(x["dollarDelta"] or 0))}
 
 
 def demo() -> dict:

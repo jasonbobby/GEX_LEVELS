@@ -66,6 +66,12 @@ DEMO = False
 
 # ---------------------------------------------------------------- Schwab
 def make_client():
+    if CONFIG_PATH.exists():
+        tt = json.loads(CONFIG_PATH.read_text()).get("tastytrade")
+        if tt:
+            from tasty_client import TastyClient
+            print("Connecting to tastytrade...")
+            return TastyClient(tt["client_secret"], tt["refresh_token"])
     try:
         from schwab.auth import easy_client
     except ImportError:
@@ -1034,6 +1040,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--demo", action="store_true", help="use saved sample data, no Schwab login")
     ap.add_argument("--port", type=int, default=8050)
+    ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to reach it from other machines (no login: LAN sees positions)")
     args = ap.parse_args()
     DEMO = args.demo
     if not DEMO:
@@ -1042,7 +1049,8 @@ def main():
         global FLOW_PER_SIDE, FLOW_EXPS
         FLOW_PER_SIDE = int(cfg.get("flow_strikes_each_side", FLOW_PER_SIDE))
         FLOW_EXPS = int(cfg.get("flow_expirations", FLOW_EXPS))
-        if cfg.get("streaming", True):  # needs the Accounts and Trading product on the Schwab app
+        # the live stream is Schwab-only; with tastytrade the page refreshes on its normal 15-30s poll
+        if cfg.get("streaming", True) and "tastytrade" not in cfg:  # needs the Accounts and Trading product on the Schwab app
             streamer = Streamer()
             streamer.start()
     else:
@@ -1051,7 +1059,7 @@ def main():
     url = f"http://127.0.0.1:{args.port}"
     print(f"GEX dashboard running at {url}  (Ctrl+C to stop)")
     threading.Timer(1.5, lambda: webbrowser.open(url)).start()
-    app.run(host="127.0.0.1", port=args.port, debug=False, threaded=True)
+    app.run(host=args.host, port=args.port, debug=False, threaded=True)
 
 
 if __name__ == "__main__":
