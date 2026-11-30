@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 from tastytrade import Account, DXLinkStreamer, Session
 from tastytrade.dxfeed import Candle, Greeks, Quote, Summary, Trade
-from tastytrade.instruments import NestedOptionChain, Option
+from tastytrade.instruments import Future, NestedOptionChain, Option
 
 ET = ZoneInfo("America/New_York")
 EVENTS = (Greeks, Quote, Summary, Trade, Candle)
@@ -60,6 +60,7 @@ class TastyClient:
         self.subs = {c.__name__: set() for c in EVENTS if c is not Candle}
         self.candle_last: dict = {}                       # candle symbol -> when its last event arrived
         self._chains: dict = {}
+        self._futs: dict = {}                            # '/ES' -> (when, front-month streamer symbol)
         self.tokens, self.t_tok = BURST, time.monotonic()
         self.lock = asyncio.Lock()
         self._call(self._probe())                         # fail fast on bad credentials
@@ -314,8 +315,57 @@ class TastyClient:
                 "positions": rows}})
         return _Resp(res)
 
+    def _future(self, root):
+        """'/ES' -> the front-month streamer symbol (e.g. '/ESZ26:XCME'), looked up once a day."""
+        hit = self._futs.get(root)
+        if not hit or time.time() - hit[0] > 86400:
+            futs = self._call(Future.get(self.session, product_codes=[root.lstrip("/")]))
+            futs = futs if isinstance(futs, list) else [futs]
+            front = next((f for f in futs if f.active_month), None) or min(futs, key=lambda f: f.expiration_date)
+            hit = self._futs[root] = (time.time(), front.streamer_symbol)
+        return hit[1]
+
+    def _und_symbol(self, s):
+        if len(s) >= 21:
+            return Option.occ_to_streamer_symbol(s)
+        return self._future(s) if s.startswith("/") else s.lstrip("$")
+
+    # ------------------------------------------------------------ journal (read-only)
+    def get_account_numbers(self):
+        accts = self._call(Account.get(self.session))
+        return _Resp([{"accountNumber": a.account_number, "hashValue": a.account_number} for a in accts])
+
+    def get_transactions(self, account_hash, start_date=None, end_date=None, **_):
+        """tastytrade Trade history in schwab-py's transaction shape (one leg per transaction)."""
+        async def run():
+            acct = await Account.get(self.session, account_hash)
+            return await acct.get_history(self.session, type="Trade", page_offset=None,
+                                          start_date=start_date.date() if start_date else None,
+                                          end_date=end_date.date() if end_date else None)
+        out = []
+        for t in self._call(run(), timeout=120):
+            typ = {"Equity Option": "OPTION", "Equity": "EQUITY"}.get(getattr(t.instrument_type, "value", None))
+            if typ is None or not t.quantity or not t.price:
+                continue   # shortcut: futures/crypto fills skipped; journal.py only models stocks and options
+            action = str(getattr(t.action, "value", t.action) or "")
+            qty = float(t.quantity)
+            fees = sum(abs(float(x)) for x in (t.commission, t.clearing_fees, t.regulatory_fees,
+                                                t.proprietary_index_option_fees) if x)
+            out.append({
+                "type": "TRADE", "status": "VALID", "time": t.executed_at.isoformat(),
+                "activityId": t.id, "orderId": t.order_id,
+                "transferItems": [
+                    {"instrument": {"assetType": typ, "symbol": t.symbol, "underlyingSymbol": t.underlying_symbol},
+                     "amount": qty if action.startswith("Buy") else -qty,
+                     "cost": float(t.value),   # the SDK signs it: debit (buy) < 0
+                     "price": float(t.price),
+                     "positionEffect": "OPENING" if "Open" in action else "CLOSING"},
+                    {"feeType": "COMMISSION", "cost": -fees},
+                ]})
+        return _Resp(out)
+
     def get_quotes(self, symbols, **_):
-        conv = {s: (Option.occ_to_streamer_symbol(s) if len(s) >= 21 else s.lstrip("$")) for s in symbols}
+        conv = {s: self._und_symbol(s) for s in symbols}
         opts = [v for k, v in conv.items() if len(k) >= 21]
         unds = [v for k, v in conv.items() if len(k) < 21]
         if opts:
