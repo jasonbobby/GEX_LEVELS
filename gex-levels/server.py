@@ -72,16 +72,32 @@ _cache: dict = {}
 _lock = threading.Lock()
 client = None
 DEMO = False
+SOURCE = "schwab"   # data source from config.json: "schwab" (default) or "tastytrade"
+SOURCES = {"schwab": "Schwab", "tastytrade": "tastytrade"}
 
 
-# ---------------------------------------------------------------- Schwab
+def broker() -> str:
+    """Display name of the active data source, for messages."""
+    return SOURCES[SOURCE]
+
+
+def data_source(cfg: dict) -> str:
+    src = cfg.get("source") or ("tastytrade" if "tastytrade" in cfg else "schwab")   # a bare tastytrade block still works
+    if src not in SOURCES:
+        sys.exit(f'config.json: "source" must be one of {", ".join(SOURCES)}, not {src!r}')
+    return src
+
+
+# ---------------------------------------------------------------- data source (Schwab or tastytrade)
 def make_client():
-    if CONFIG_PATH.exists():
-        tt = json.loads(CONFIG_PATH.read_text()).get("tastytrade")
-        if tt:
-            from tasty_client import TastyClient
-            print("Connecting to tastytrade...")
-            return TastyClient(tt["client_secret"], tt["refresh_token"])
+    if SOURCE == "tastytrade":
+        tt = json.loads(CONFIG_PATH.read_text()).get("tastytrade") or {}
+        if not tt.get("client_secret") or not tt.get("refresh_token"):
+            sys.exit('config.json: "source" is "tastytrade" but the "tastytrade" block needs client_secret and '
+                     "refresh_token (see README.md).")
+        from tasty_client import TastyClient
+        print("Connecting to tastytrade...")
+        return TastyClient(tt["client_secret"], tt["refresh_token"])
     try:
         from schwab.auth import easy_client
     except ImportError:
@@ -695,8 +711,10 @@ def build(symbol: str, max_days: int, range_pct: float, strike_count: int,
 
 
 @app.route("/")
-def index():
-    return send_from_directory(app.static_folder, "index.html")
+def index():   # tells the page which data source is active, for labels
+    html = (Path(app.static_folder) / "index.html").read_text(encoding="utf-8")
+    tag = f'<script>window.BROKER = {json.dumps({"id": SOURCE, "name": broker(), "demo": DEMO})};</script>'
+    return Response(html.replace("</head>", tag + "\n</head>", 1), mimetype="text/html")
 
 
 @app.route("/manifest.webmanifest")
@@ -738,7 +756,7 @@ LOGIN_HELP = ("Your Schwab login has expired (Schwab requires logging in again e
 def start_relogin(reason="", manual=False):
     """Open the Schwab login page and swap in the new login when it's done (background; once at a time).
     After a login that wasn't completed, it doesn't reopen by itself for 30 minutes (the button always works)."""
-    if DEMO:
+    if DEMO or SOURCE != "schwab":   # tastytrade refreshes its own session
         return
     with _login_lock:
         if LOGIN["state"] == "running" and time.time() - LOGIN["started"] < 600:
@@ -771,8 +789,8 @@ def start_relogin(reason="", manual=False):
 
 
 def login_status() -> dict:
-    out = {"state": LOGIN["state"], "msg": LOGIN["msg"], "demo": DEMO}
-    if DEMO or client is None:
+    out = {"state": LOGIN["state"], "msg": LOGIN["msg"], "demo": DEMO, "source": SOURCE}
+    if DEMO or client is None or SOURCE != "schwab":
         return out
     try:
         age = float(client.token_age())
@@ -792,14 +810,14 @@ def api_login():
 
 def friendly_error(e: Exception) -> str:
     text = f"{type(e).__name__}: {e}"
-    if is_token_error(text):
+    if SOURCE == "schwab" and is_token_error(text):
         start_relogin("Schwab said: " + text[:120])
         if LOGIN["state"] == "failed":
             return "Schwab login failed: " + LOGIN["msg"] + " Click \"Log in to Schwab\" to try again."
         return LOGIN_HELP
     if any(x in text for x in ("getaddrinfo", "11001", "Name or service not known", "nodename nor servname",
                                "ConnectError", "ConnectTimeout", "ReadTimeout", "Connection reset", "RemoteProtocolError")):
-        return ("Can't reach Schwab right now (internet, Wi-Fi/VPN or DNS problem on this PC). "
+        return (f"Can't reach {broker()} right now (internet, Wi-Fi/VPN or DNS problem on this PC). "
                 "Retrying automatically. Details: " + text[:120])
     return text[:300]
 
@@ -1000,7 +1018,7 @@ def api_positions():
         text = f"{type(e).__name__}: {e}"
         if is_token_error(text):
             text = friendly_error(e)
-        elif any(x in text for x in ("401", "403", "Forbidden")):
+        elif SOURCE == "schwab" and any(x in text for x in ("401", "403", "Forbidden")):
             text = ("Schwab refused account access. Make sure the 'Accounts and Trading Production' product "
                     "is on your app and log in again (delete schwab_token.json, then run start.bat).")
         else:
@@ -1500,8 +1518,8 @@ def api_futures():
         fpx = fut.quote_price(fq)
         item = {"root": root, "micro": micro, "price": fpx, "sources": []}
         if fpx is None:
-            item["error"] = (f"No /{root} quote from Schwab. Futures quotes need futures market data on your Schwab "
-                             "account (thinkorswim shows /" + root + " if you have it).")
+            item["error"] = (f"No /{root} quote from {broker()}. Futures quotes need futures market data on your "
+                             f"{broker()} account.")
         for src, method in sources:
             if DEMO and src != "QQQ":
                 continue
@@ -1672,7 +1690,7 @@ def journal_refresh(force=False):
         _jr["err"] = None
     except Exception as e:  # noqa: BLE001
         text = friendly_error(e)
-        if any(x in text for x in ("401", "403", "Forbidden")):
+        if SOURCE == "schwab" and any(x in text for x in ("401", "403", "Forbidden")):
             text = ("Schwab refused account access. Make sure the 'Accounts and Trading Production' product is on "
                     "your app and log in again (delete schwab_token.json, then run start.bat).")
         _jr["err"] = text
@@ -1874,7 +1892,7 @@ def daily_bars(symbol):
     bars = [{"time": int(c["datetime"] // 1000), "open": c["open"], "high": c["high"], "low": c["low"],
              "close": c["close"], "volume": c.get("volume") or 0} for c in cs if c.get("close")]
     if not bars:
-        raise ValueError("no price history from Schwab")
+        raise ValueError(f"no price history from {broker()}")
     rec = {"day": today.isoformat(), "afterClose": bool(over), "bars": bars}
     _daily_mem[symbol] = rec
     try:
@@ -2084,6 +2102,8 @@ def _mover_pct(m):
 
 def fetch_movers():
     """Top 10 by % up, % down and volume on the S&P 500 and Nasdaq Composite -> {symbol: info}."""
+    if SOURCE != "schwab":   # movers are a Schwab-only endpoint
+        return {}
     from schwab.client import Client
     out = {}
     for idx in (Client.Movers.Index.SPX, Client.Movers.Index.COMPX):
@@ -2497,7 +2517,7 @@ def api_opps_settings():
 
 
 def main():
-    global client, DEMO, streamer, opp_scanner
+    global client, DEMO, SOURCE, streamer, opp_scanner
     ap = argparse.ArgumentParser()
     ap.add_argument("--demo", action="store_true", help="use saved sample data, no Schwab login")
     ap.add_argument("--port", type=int, default=8050)
@@ -2506,6 +2526,8 @@ def main():
     if args.phone:
         PHONE.enable(args.port)
     DEMO = args.demo
+    if CONFIG_PATH.exists():
+        SOURCE = data_source(json.loads(CONFIG_PATH.read_text()))
     if not DEMO:
         client = make_client()
         cfg = json.loads(CONFIG_PATH.read_text())
@@ -2513,7 +2535,7 @@ def main():
         FLOW_PER_SIDE = int(cfg.get("flow_strikes_each_side", FLOW_PER_SIDE))
         FLOW_EXPS = int(cfg.get("flow_expirations", FLOW_EXPS))
         # the live stream is Schwab-only; with tastytrade the page refreshes on its normal 15-30s poll
-        if cfg.get("streaming", True) and "tastytrade" not in cfg:  # needs the Accounts and Trading product on the Schwab app
+        if cfg.get("streaming", True) and SOURCE == "schwab":  # needs the Accounts and Trading product on the Schwab app
             streamer = Streamer()
             streamer.start()
     else:

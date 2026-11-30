@@ -2,6 +2,7 @@
 // Order entry stays in thinkorswim: every contract has a "copy ToS symbol" button.
 "use strict";
 (function () {
+  const BRK = (window.BROKER && window.BROKER.name) || "Schwab";   // active data source, for labels
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const T = { data: null, tab: store.get("tradeTab", "planner"), timer: null, plannerSort: ["rr", -1] };
   const pc = store.get("planner", {});
@@ -497,7 +498,7 @@
     const staleNote = d.stale ? `<div class="warn" style="margin-bottom:8px">⚠ ${esc(d.stale)}</div>` : "";
     const acc = staleNote + d.accounts.map((a) => `<div class="tcard"><div class="k">Account ${a.account} · ${a.type || ""}</div>
       <div class="v">${money(a.netLiq)}</div><div class="s">Day P/L ${pnl(a.dayPL)} · buying power ${money(a.buyingPower)} · ${a.positions} positions</div></div>`).join("");
-    const na = '<span class="dim" title="Schwab returned no quote/greeks for an option here">–</span>';
+    const na = `<span class="dim" title="${BRK} returned no quote/greeks for an option here">–</span>`;
     const tot = d.totals.map((t) => `<tr><td><b>${t.underlying}</b></td><td>${t.undPrice ? f2(t.undPrice) : "–"}</td>
       <td>${t.greeks === false ? na : sgn(t.delta, 0)}</td><td>${t.greeks === false || t.dollarDelta == null ? na : pnl(t.dollarDelta)}</td>
       <td>${t.greeks === false ? na : sgn(t.gamma, 1)}</td><td>${t.greeks === false ? na : pnl(t.theta)}</td><td>${t.greeks === false ? na : sgn(t.vega, 0)}</td>
@@ -517,7 +518,7 @@
       <table class="ttbl"><thead><tr><th>Underlying</th><th>Price</th><th>Delta (shares)</th><th>$ Delta</th><th>Gamma</th><th>Theta / day</th><th>Vega</th><th>Day P/L</th><th>Open P/L</th></tr></thead><tbody>${tot}</tbody></table>
       <h4 style="margin:14px 0 6px">Positions</h4>
       <table class="ttbl"><thead><tr><th>Acct</th><th>Position</th><th>Qty</th><th>Avg</th><th>Mark</th><th>Day P/L</th><th>Open P/L</th><th>Delta</th><th>Theta / day</th><th>DTE</th><th>Breakeven (vs price)</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="12" class="dim">No open positions.</td></tr>'}</tbody></table>
-      <div class="dim" style="margin-top:8px">Read-only from Schwab ${d.demo ? "(sample positions)" : ""} · updated ${d.updated} · greeks are per position (contracts × 100). This view can't place or change orders.</div>`;
+      <div class="dim" style="margin-top:8px">Read-only from ${BRK} ${d.demo ? "(sample positions)" : ""} · updated ${d.updated} · greeks are per position (contracts × 100). This view can't place or change orders.</div>`;
   }
 
   // ======================= ⑤ flow =======================
@@ -588,7 +589,7 @@
         <div><h4 style="margin:6px 0">Large trades</h4><table class="ttbl"><thead><tr><th>Time</th><th>Contract</th><th>Side</th><th>Qty</th><th>Price (bid × ask)</th><th>Premium</th><th></th></tr></thead>
           <tbody>${big || '<tr><td colspan="7" class="dim">None yet (≥ $50K premium or ≥ 500 contracts).</td></tr>'}</tbody></table></div>
       </div>
-      <div class="dim" style="margin-top:8px">Estimate from Schwab's live option quotes: new volume printed at/near the ask counts as bought, at/near the bid as sold.
+      <div class="dim" style="margin-top:8px">Estimate from ${BRK}'s live option quotes: new volume printed at/near the ask counts as bought, at/near the bid as sold.
         It only covers what this dashboard has watched since it started, and it can't tell opening from closing trades (that shows in tomorrow's open interest, below).
         Not the same as a full flow feed like Bullflow's.</div>
       ${oiChangeHtml()}`;

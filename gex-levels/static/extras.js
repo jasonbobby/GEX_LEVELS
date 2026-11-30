@@ -3,6 +3,7 @@
 "use strict";
 (function () {
   const $ = (id) => document.getElementById(id);
+  const BRK = (window.BROKER && window.BROKER.name) || "Schwab";   // active data source, for labels
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   // eslint-disable-next-line no-undef
   const sym = () => (typeof symbol !== "undefined" ? symbol : "QQQ");
@@ -159,7 +160,7 @@
       const lim = d.maxLoss ? ` / -$${(+d.maxLoss).toLocaleString()}` : "";
       riskChip.textContent = `${d.level === "hit" ? "⛔ " : d.level === "warn" ? "⚠ " : ""}${pl}${lim} · ${d.trades}${d.maxTrades ? "/" + d.maxTrades : ""} trades`;
     }
-    riskChip.title = (d.msgs || []).join("\n") || `Daily risk guard. Day P/L from ${d.plSource || "Schwab"}.`;
+    riskChip.title = (d.msgs || []).join("\n") || `Daily risk guard. Day P/L from ${d.plSource || BRK}.`;
     const key = `${d.day}|${d.level}|${(d.msgs || []).join("|")}`;
     if (d.level === "hit" && !RG.hidden[key]) {
       $("rbText").textContent = (d.msgs || []).join(" ");
@@ -209,6 +210,11 @@
   riskLoad();
   setInterval(riskLoad, 30000);
 
+  // ------------------------------------------------------------ data source label next to LIVE
+  const liveEl = $("live"), gs = $("gsrc");
+  if (liveEl && window.BROKER) liveEl.insertAdjacentHTML("afterend", `<div class="status" id="srcBadge" title="Data source, set by &quot;source&quot; in config.json">${window.BROKER.demo ? "Demo data" : "Data: " + esc(BRK)}</div>`);
+  if (gs && gs.options[0]) gs.options[0].text = "Gamma: " + BRK;
+
   // ------------------------------------------------------------ Schwab login: expired / expiring soon
   const lb = document.createElement("div");
   lb.id = "loginBar";
@@ -219,7 +225,7 @@
   async function loginLoad() {
     let d;
     try { const r = await fetch("/api/login"); d = await r.json(); } catch (e) { return; }
-    if (d.demo) { lb.style.display = "none"; return; }
+    if (d.demo || (d.source && d.source !== "schwab")) { lb.style.display = "none"; return; }   // the login banner is Schwab-only
     const btn = (t) => ` <button id="lgBtn" style="margin-left:8px">${t}</button>`;
     let html = "", bg = "";
     if (d.state === "running") {
@@ -247,7 +253,7 @@
   // ============================================================ Trade tabs
   const tabs = $("tTabs");
   if (tabs) {
-    tabs.insertAdjacentHTML("beforeend", ` <button data-t="journal" title="Your real trades from Schwab with the conditions at entry">⑧ Journal</button>
+    tabs.insertAdjacentHTML("beforeend", ` <button data-t="journal" title="Your real trades from ${BRK} with the conditions at entry">⑧ Journal</button>
       <button data-t="greeks" title="Gamma expiring, vanna and charm: dealer hedging that isn't about price moves">⑨ Dealer greeks</button>
       <button data-t="iv" title="IV skew and term structure">⑩ IV skew</button>`);
   }
@@ -276,7 +282,7 @@
     const b = $("tBody");
     if (J.err) { b.innerHTML = `<div class="xneg">Could not load the journal: ${esc(J.err)}</div>`; return; }
     const d = J.data;
-    if (!d) { b.innerHTML = '<div class="xdim">Loading your trades from Schwab…</div>'; return; }
+    if (!d) { b.innerHTML = `<div class="xdim">Loading your trades from ${BRK}…</div>`; return; }
     const s = d.stats || {}, a = s.all;
     const rf = s.followedRules;
     const flagged = (d.trades || []).filter((t) => (t.flags || []).some((f) => f !== "No dashboard setup"));
@@ -312,14 +318,14 @@
     const openT = (d.open || []).length ? `<div class="xsec">Open now</div><table class="ttbl xtbl">${head}<tbody>${d.open.map((t) => trow(t, true)).join("")}</tbody></table>` : "";
     b.innerHTML = `<div class="xrow"><b>Trade journal</b>
         <select id="jRange">${["7", "30", "90", "all"].map((x) => `<option value="${x}" ${J.range === x ? "selected" : ""}>${x === "all" ? "All saved" : "Last " + x + " days"}</option>`).join("")}</select>
-        <button id="jRefresh">↻ Check Schwab now</button><span class="xdim">updated ${esc(d.updated)}${d.demo ? " · sample trades" : ""}</span></div>
-      ${d.error ? `<div class="xneg" style="margin-bottom:8px">Schwab: ${esc(d.error)} (showing saved trades)</div>` : ""}
+        <button id="jRefresh">↻ Check ${BRK} now</button><span class="xdim">updated ${esc(d.updated)}${d.demo ? " · sample trades" : ""}</span></div>
+      ${d.error ? `<div class="xneg" style="margin-bottom:8px">${BRK}: ${esc(d.error)} (showing saved trades)</div>` : ""}
       ${cards}${openT}
       <div class="xsec">Closed trades</div>
       ${(d.trades || []).length ? `<div style="overflow-x:auto"><table class="ttbl xtbl">${head}<tbody>${d.trades.map((t) => trow(t, false)).join("")}</tbody></table></div>` : '<div class="xdim">No closed trades in this range.</div>'}
       ${ftable}
       <div class="xgrid2">${gtables}</div>
-      <div class="xnote">Read-only: fills come from Schwab's transaction history (checked at most once a minute) and are paired first-in-first-out per contract; P/L includes commissions and fees.
+      <div class="xnote">Read-only: fills come from ${BRK}'s transaction history (checked at most once a minute) and are paired first-in-first-out per contract; P/L includes commissions and fees.
       "At entry" is what the dashboard had saved at that minute (gamma regime, distance to the flip) and only exists for times the dashboard was running.
       A setup counts when a dashboard setup in the same direction fired on that symbol within the 20 minutes before the fill.
       Rule checks: bought options while IV was rich, sold while cheap, breakout trades in positive gamma, fades in negative gamma, opened after the daily loss limit or over the trade limit, 0DTE opened in the last 30 minutes.</div>`;
@@ -467,7 +473,7 @@
     b.innerHTML = `${cards}<div class="xgrid2"><div><div class="xsec">Smile</div>${smile}</div><div><div class="xsec">Term structure</div>${term}</div></div>
       ${hist ? `<div class="xsec">History</div>${hist}` : ""}
       <div class="xsec">By expiration</div><table class="ttbl xtbl"><thead><tr><th class="l">Expiration</th><th>Days</th><th>ATM IV</th><th>25Δ put IV</th><th>25Δ call IV</th><th>Skew</th><th>Expected move</th></tr></thead><tbody>${trows}</tbody></table>
-      <div class="xnote">${d.demo ? "Sample data (the demo chain has a typical smile added). " : ""}Uses each option's IV from Schwab; junk prints far from the at-the-money IV are ignored.
+      <div class="xnote">${d.demo ? "Sample data (the demo chain has a typical smile added). " : ""}Uses each option's IV from ${BRK}; junk prints far from the at-the-money IV are ignored.
       Skew is the 25-delta put IV minus the 25-delta call IV of the expiration nearest 30 days. Rich skew: put spreads and put selling pay more, downside protection is expensive.
       Updated ${esc(d.updated)}.</div>`;
   }

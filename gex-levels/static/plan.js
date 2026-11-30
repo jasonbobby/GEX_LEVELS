@@ -293,7 +293,7 @@
       <li><b>🎯 Opportunities</b> (top bar): your watchlist scanned for the strongest call/put trades, ranked, with strike, expiration, entry, targets, stop and an estimated win probability (the lower of the setup's measured track record and the odds implied by the option's price). It can also scan the day's top movers that aren't on your watchlist. Plays a sound when a new trade qualifies.</li>
       <li><b>Futures</b> (top bar, Pro): today's SPX/SPY levels in /ES prices and NDX/QQQ levels in /NQ prices (same for MES / MNQ), with copy-ready thinkorswim and TradingView scripts.</li>
       <li><b>Risk chip</b> (top bar): set a maximum daily loss and number of trades. It turns amber near a limit and shows a red banner with a sound when you hit one. It only warns; it never blocks orders.</li>
-      <li><b>Trade → ⑧ Journal</b>: your real fills from Schwab, paired into trades, with the gamma regime, flip distance, setup and IV at entry, rule checks, notes and P/L stats.</li>
+      <li><b>Trade → ⑧ Journal</b>: your real fills from your broker, paired into trades, with the gamma regime, flip distance, setup and IV at entry, rule checks, notes and P/L stats.</li>
     </ul>
     <h3>The live setups</h3>
     <ul>

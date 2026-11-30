@@ -1,8 +1,13 @@
 {
+  "source": "schwab",
   "app_key": "PASTE_YOUR_SCHWAB_APP_KEY_HERE",
   "app_secret": "PASTE_YOUR_SCHWAB_APP_SECRET_HERE",
   "callback_url": "https://127.0.0.1:8182",
   "streaming": true,
   "flow_expirations": 3,
-  "flow_strikes_each_side": 16
+  "flow_strikes_each_side": 16,
+  "tastytrade": {
+    "client_secret": "PASTE_YOUR_TASTYTRADE_CLIENT_SECRET_HERE",
+    "refresh_token": "PASTE_YOUR_TASTYTRADE_REFRESH_TOKEN_HERE"
+  }
 }

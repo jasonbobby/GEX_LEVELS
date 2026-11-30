@@ -42,6 +42,20 @@ plus a net-GEX-by-strike panel lined up with the price axis.
    `https://127.0.0.1:8182`), copy `config.example.json` to `config.json`, paste
    your App Key and Secret into it, then run `start.bat` (or `./start.sh`).
 
+### Using tastytrade instead of Schwab
+
+The dashboard can also run on a tastytrade account. In `config.json` set
+`"source": "tastytrade"` and fill in the `"tastytrade"` block with an OAuth
+client secret and refresh token (on tastytrade.com: My Profile > API > OAuth
+Applications, create an app, then create a grant for its refresh token). The
+Schwab keys can stay as placeholders. Restart the dashboard to switch; the top
+bar shows which source is active.
+
+Differences on tastytrade: no live price stream (the page refreshes on its
+normal 15-30s poll), no "today's top movers" in Opportunities, and the journal
+reads stock and option fills only (futures fills are skipped). The login banner
+is Schwab-only; tastytrade renews its session by itself.
+
 The full step-by-step setup and an explanation of every feature are in
 **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)**.
 
@@ -52,7 +66,7 @@ trading data, and are listed in `.gitignore` so they are never committed:
 
 | File / folder | What it holds |
 |---|---|
-| `config.json` | your Schwab App Key and Secret |
+| `config.json` | your Schwab App Key and Secret, or tastytrade client secret and refresh token |
 | `schwab_token.json` | your Schwab login token |
 | `phone_access.json` | the phone access code |
 | `history/` | GEX history, flow, journal fills and notes, risk settings, edge stats |
@@ -62,12 +76,14 @@ trading data, and are listed in `.gitignore` so they are never committed:
 
 If you fork this project, never remove these lines from `.gitignore`. If a key
 or token ever gets pushed, reset the App Secret on developer.schwab.com and
-delete `schwab_token.json` right away.
+delete `schwab_token.json` right away (on tastytrade, revoke the grant and
+create a new one).
 
 ## Requirements
 
 - Python 3.11 or newer
-- A Schwab brokerage account and an approved Schwab developer app
+- A Schwab brokerage account and an approved Schwab developer app, or a
+  tastytrade account with an OAuth app (see above)
   (Market Data Production, plus Accounts and Trading Production for streaming,
   positions, flow, journal and risk guard)
 - Python packages from `requirements.txt` (installed automatically by the

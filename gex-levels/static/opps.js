@@ -108,7 +108,7 @@
       <div class="op-set">Show trades with est. win probability ≥ <input id="opMin" type="number" min="0" max="99" step="5">%,
         at least <input id="opN" type="number" min="1" max="500"> past trades, average result ≥ <input id="opExp" type="number" step="0.05">R
         <label style="margin-left:6px"><input type="checkbox" id="opDay" style="width:auto"> day trades</label>
-        <label style="margin-left:6px" title="Also scan the day's top 10 gainers, losers and volume leaders of the S&P 500 and Nasdaq (Schwab movers)"><input type="checkbox" id="opMov" style="width:auto"> + today's top movers</label>
+        <label style="margin-left:6px${(window.BROKER || {}).id === "tastytrade" ? ";display:none" : ""}" title="Also scan the day's top 10 gainers, losers and volume leaders of the S&P 500 and Nasdaq (Schwab movers)"><input type="checkbox" id="opMov" style="width:auto"> + today's top movers</label>
         <button id="opSave">Apply</button> <span id="opDirty" class="xdim"></span>
         <span class="xdim" id="opWhen"></span></div>
       <div id="opMsg"></div>
