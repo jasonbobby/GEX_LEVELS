@@ -115,6 +115,17 @@ class FlowBook:
                     for k, v in a.items():
                         cur[k] = cur.get(k, 0) + v
 
+    def rebase(self, syms=None):
+        """Forget the last-seen volume (all contracts, or the given ones). Used when a contract is
+        (re)subscribed or the stream reconnects: volume that traded while we weren't watching must not
+        be counted as one big trade at the next price."""
+        with self.lock:
+            for s in (list(self.state) if syms is None else syms):
+                st = self.state.get(s)
+                if st:
+                    st.pop("vol", None)
+                    st.pop("prev_last", None)
+
     def today_by_contract(self):
         with self.lock:
             return {s: {"buy": a["buy"], "sell": a["sell"]} for s, a in self.agg.items()}

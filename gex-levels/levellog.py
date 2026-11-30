@@ -49,6 +49,25 @@ def levels_snapshot(r: dict) -> list[dict]:
     return out
 
 
+def context(r: dict) -> dict:
+    """Everything the game plan needs to rebuild the morning's zones later (edge tracker replay)."""
+    def wall(w):
+        return {"strike": w["strike"], "value": w.get("value")} if w else None
+    em = r.get("emBands") or {}
+    ce = r.get("closeEst") or {}
+    return {
+        "spot": r.get("spot"), "flip": r.get("flip"), "netGEX": r.get("netGEX"),
+        "levels": [{"strike": x["strike"], "net": x["net"]} for x in (r.get("levels") or [])[:10]],
+        "byStrike": [{"strike": b["strike"], "net": round(b["net"], 3)} for b in (r.get("byStrike") or [])
+                     if r.get("spot") and abs(b["strike"] / r["spot"] - 1) < 0.07],
+        "callWall": wall(r.get("callWall")), "putWall": wall(r.get("putWall")),
+        "pdh": r.get("pdh"), "pdl": r.get("pdl"),
+        "emBands": {k: em[k] for k in ("daily", "weekly") if em.get(k)},
+        "closeEst": {k: ce.get(k) for k in ("exp", "pin", "maxPain")} if ce else None,
+        "atmIV": r.get("atmIV"), "term": (r.get("term") or [])[:4],
+    }
+
+
 def evaluate(levels: list[dict], bars: list[dict]) -> list[dict]:
     """bars: [{time (epoch s), open, high, low, close}] for ONE session, in order."""
     out = []
@@ -125,7 +144,7 @@ class LevelLog:
             last = p.read_text().strip().splitlines()[-1:]
             if last and json.loads(last[0]).get("date") == today:
                 return
-        rec = {"date": today, "t": int(datetime.now(timezone.utc).timestamp()), "levels": levels_snapshot(r)}
+        rec = {"date": today, "t": int(datetime.now(timezone.utc).timestamp()), "levels": levels_snapshot(r), "ctx": context(r)}
         with p.open("a") as f:
             f.write(json.dumps(rec) + "\n")
 

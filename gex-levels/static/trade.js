@@ -2,6 +2,7 @@
 // Order entry stays in thinkorswim: every contract has a "copy ToS symbol" button.
 "use strict";
 (function () {
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const T = { data: null, tab: store.get("tradeTab", "planner"), timer: null, plannerSort: ["rr", -1] };
   const pc = store.get("planner", {});
   const P = { dir: pc.dir || "call", horizon: pc.horizon || "60", qty: pc.qty || 1, liquidOnly: pc.liquidOnly ?? true, ivMode: pc.ivMode || "hold",
@@ -490,10 +491,11 @@
   }
   const sgn = (v, d = 0) => `<span style="color:${v >= 0 ? "#22c55e" : "#ef4444"}">${v >= 0 ? "+" : ""}${(+v).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d })}</span>`;
   function renderPositions() {
-    if (PZ.err) { $("tBody").innerHTML = `<div class="warn">${PZ.err}</div>`; return; }
+    if (PZ.err) { $("tBody").innerHTML = `<div class="warn">${esc(PZ.err)}</div>`; return; }
     const d = PZ.data;
     if (!d) { $("tBody").innerHTML = `<div class="dim">Loading positions…</div>`; return; }
-    const acc = d.accounts.map((a) => `<div class="tcard"><div class="k">Account ${a.account} · ${a.type || ""}</div>
+    const staleNote = d.stale ? `<div class="warn" style="margin-bottom:8px">⚠ ${esc(d.stale)}</div>` : "";
+    const acc = staleNote + d.accounts.map((a) => `<div class="tcard"><div class="k">Account ${a.account} · ${a.type || ""}</div>
       <div class="v">${money(a.netLiq)}</div><div class="s">Day P/L ${pnl(a.dayPL)} · buying power ${money(a.buyingPower)} · ${a.positions} positions</div></div>`).join("");
     const na = '<span class="dim" title="Schwab returned no quote/greeks for an option here">–</span>';
     const tot = d.totals.map((t) => `<tr><td><b>${t.underlying}</b></td><td>${t.undPrice ? f2(t.undPrice) : "–"}</td>
@@ -525,7 +527,7 @@
     catch (e) { FL.data = { status: "off", msg: e.message }; }
     try { const r = await fetch(`/api/oichange?symbol=${encodeURIComponent(symbol)}`); FL.oi = await r.json(); }
     catch (e) { FL.oi = { error: e.message }; }
-    if (T.tab === "flow") renderFlow();
+    if (T.tab === "flow" && !busyInput()) render();
   }
   // yesterday's bought/sold flow vs this morning's open-interest change: which positions were really opened
   function oiChangeHtml() {
@@ -554,14 +556,18 @@
     const d = FL.data;
     if (!d) { $("tBody").innerHTML = `<div class="dim">Loading flow…</div>`; return; }
     if (!d.totals) { $("tBody").innerHTML = `<div class="warn soft">${d.msg || "No flow yet."}</div>${oiChangeHtml()}`; return; }
-    const t = d.totals, k = (v) => money(v / 1000, 0) + "K";
+    const t = d.totals;
+    // compact dollars: $850K, $12.4M, $1.2B
+    const k = (v) => { const a = Math.abs(v), s = v < 0 ? "-$" : "$";
+      return a >= 1e9 ? s + (a / 1e9).toFixed(2) + "B" : a >= 1e6 ? s + (a / 1e6).toFixed(1) + "M" : s + Math.round(a / 1000).toLocaleString() + "K"; };
+    const kNet = (v) => `<span style="color:${v >= 0 ? "#22c55e" : "#ef4444"}">${v >= 0 ? "+" : ""}${k(v)}</span>`;
     const maxS = Math.max(1, ...d.byStrike.map((r) => Math.max(r.cBuy, r.cSell, r.pBuy, r.pSell)));
     const bar = (v, col) => `<span class="fbar" style="width:${Math.round(v / maxS * 90)}px;background:${col}"></span> ${v ? k(v) : ""}`;
     const spot = T.data ? T.data.spot : null;
     const rows = d.byStrike.filter((r) => r.cBuy + r.cSell + r.pBuy + r.pSell > 0).map((r) =>
       `<tr${spot && Math.abs(r.strike - spot) < 0.5 ? ' style="outline:1px solid #facc15"' : ""}><td><b>${r.strike}</b></td>
        <td>${bar(r.cBuy, "#22c55e")}</td><td>${bar(r.cSell, "#ef4444")}</td><td>${bar(r.pBuy, "#ef4444")}</td><td>${bar(r.pSell, "#22c55e")}</td>
-       <td>${sgn(Math.round((r.cBuy + r.pSell - r.pBuy - r.cSell) / 1000), 0)}K</td></tr>`).join("");
+       <td>${kNet(r.cBuy + r.pSell - r.pBuy - r.cSell)}</td></tr>`).join("");
     const big = d.big.map((b) => `<tr><td>${new Date(b.t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })}</td>
       <td><b>${b.exp.slice(5)} ${b.strike}${b.cp}</b></td><td><span class="res ${b.side === "buy" ? "held" : b.side === "sell" ? "broke" : "nodata"}"${b.basis === "tick" ? ' title="Quote was lagging (price far outside bid/ask), so the side is from the tick test: above the previous trade = bought, below = sold. Less certain." style="opacity:.7"' : ""}>${b.side === "buy" ? "BOUGHT" : b.side === "sell" ? "SOLD" : "MID"}${b.basis === "tick" ? " ~" : ""}</span></td>
       <td>${b.qty.toLocaleString()}</td><td>${f2(b.price)} <span class="dim">(${f2(b.bid)} × ${f2(b.ask)})</span></td><td><b>${k(b.premium)}</b></td>
@@ -625,15 +631,35 @@
   }
 
   // ======================= shell =======================
+  // true while you're typing in / choosing from a control in the tab: the auto refresh then waits
+  function busyInput() {
+    const a = document.activeElement;
+    return !!(a && $("tBody").contains(a) && ["INPUT", "SELECT", "TEXTAREA"].includes(a.tagName));
+  }
+  window.tradeBusyInput = busyInput;
+  window.tradeRerender = () => { if (!busyInput()) render(); };
+  // the tab is rebuilt on every refresh: keep which sections you opened and where you scrolled
+  const keyOf = (el) => (el.dataset.k || (el.querySelector("summary") || {}).textContent || "").trim().slice(0, 80);
   function render() {
     if (!T.data) return;
+    const opened = {};
+    $("tBody").querySelectorAll("details").forEach((el) => { opened[keyOf(el)] = el.open; });
+    const sc = [document.scrollingElement, $("trade")].filter(Boolean).map((el) => [el, el.scrollTop]);
+    renderInner();
+    $("tBody").querySelectorAll("details").forEach((el) => { const k = keyOf(el); if (k in opened) el.open = opened[k]; });
+    sc.forEach(([el, y]) => { el.scrollTop = y; });
+  }
+  function renderInner() {
     renderCards();
     document.querySelectorAll("#tTabs button").forEach((b) => b.classList.toggle("active", b.dataset.t === T.tab));
+    window.TRADE_TAB = T.tab;
     if (T.tab === "planner") renderPlanner();
     else if (T.tab === "spreads") renderSpreads();
     else if (T.tab === "positions") renderPositions();
     else if (T.tab === "flow") renderFlow();
     else if (T.tab === "levels") renderLevels();
+    else if (T.tab === "edge") { if (window.edgeRender) window.edgeRender(); }
+    else if (window.TAB_EXT && window.TAB_EXT[T.tab]) window.TAB_EXT[T.tab].render();
     else renderChain();
   }
   async function load() {
@@ -645,6 +671,7 @@
       if (!d.expirations.length) throw new Error("no expirations returned");
       const symChanged = !T.data || T.data.gex.symbol !== d.gex.symbol;
       T.data = d;
+      window.TRADE_DATA = d;
       if (symChanged) { P.entry = null; P.exps = null; P.userEntry = P.userTarget = P.userStop = false; S.exp = null; C.exp = null; C.scrolled = false; }
       else if (!P.userEntry) P.entry = d.spot;
       if (T.pending) {   // a plan from the Game plan panel ("Plan this")
@@ -653,8 +680,7 @@
         T.tab = "planner"; savePlanner();
       }
       // keep the planner's focus while typing
-      const active = document.activeElement && $("tBody").contains(document.activeElement) && document.activeElement.tagName === "INPUT";
-      if (!active) render(); else renderCards();
+      if (!busyInput()) render(); else renderCards();
       $("tStatus").textContent = `${d.gex.symbol} · updated ${d.updated}`;
     } catch (e) { $("tStatus").textContent = "Could not load: " + e.message; }
   }
@@ -663,8 +689,18 @@
     if (T.tab === "positions") { await loadPositions(); }
     if (T.tab === "flow") { await loadFlow(); FL.timer = setInterval(loadFlow, 5000); }
     if (T.tab === "levels") { await loadLevelLog(); }
+    if (T.tab === "edge" && window.edgeLoad) { await window.edgeLoad(); }
+    const ext = window.TAB_EXT && window.TAB_EXT[T.tab];
+    if (ext) {
+      const tab = T.tab;
+      await ext.load();
+      if (ext.every) FL.timer = setInterval(async () => { if (T.tab !== tab) return; await ext.load(); if (T.tab === tab && !busyInput()) render(); }, ext.every * 1000);
+    }
   }
-  document.querySelectorAll("#tTabs button").forEach((b) => b.onclick = async () => {
+  // delegated, so tabs added later by other scripts (extras.js) work too
+  $("tTabs").addEventListener("click", async (ev) => {
+    const b = ev.target.closest("button[data-t]");
+    if (!b) return;
     T.tab = b.dataset.t; store.set("tradeTab", T.tab); render(); await tabData(); render();
   });
   $("tBody").addEventListener("click", (ev) => {
@@ -673,7 +709,8 @@
   });
   window.tradeOpen = async () => {
     await load(); clearInterval(T.timer);
-    T.timer = setInterval(async () => { await load(); if (T.tab === "positions") { await loadPositions(); render(); } }, Math.max(15, +$("every").value || 30) * 1000);
+    const every = +$("every").value;            // "Manual" (0) = no auto refresh here either
+    if (every > 0) T.timer = setInterval(async () => { await load(); if (T.tab === "positions") { await loadPositions(); if (!busyInput()) render(); } }, Math.max(15, every) * 1000);
     await tabData(); render();
   };
   // open the Trade planner prefilled from the Game plan
@@ -688,9 +725,10 @@
     if (document.body.classList.contains("trademode")) { render(); await tabData(); render(); }
     else setMode("trade");
   };
-  window.tradeClose = () => { clearInterval(T.timer); clearInterval(FL.timer); };
+  window.tradeClose = () => { clearInterval(T.timer); clearInterval(FL.timer); if (window.edgeStop) window.edgeStop(); };
   window.tradeSymbolChanged = async () => {
-    LL.data = null; FL.data = null;
+    LL.data = null; FL.data = null; if (window.edgeReset) window.edgeReset();
+    Object.values(window.TAB_EXT || {}).forEach((x) => x.reset && x.reset());
     if (document.body.classList.contains("trademode")) { await load(); await tabData(); render(); }
   };
 })();

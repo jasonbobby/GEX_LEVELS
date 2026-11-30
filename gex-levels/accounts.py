@@ -47,13 +47,17 @@ def snapshot(client) -> dict:
         sa = a.get("securitiesAccount", {})
         num = str(sa.get("accountNumber", ""))
         bal = sa.get("currentBalances", {}) or {}
+        ini = sa.get("initialBalances", {}) or {}
         pos = sa.get("positions", []) or []
         day = sum(_f(p.get("currentDayProfitLoss")) for p in pos)
+        # whole-day change incl. trades already closed: net liquidation now vs the start of the day
+        nl_now, nl_start = bal.get("liquidationValue"), ini.get("liquidationValue") or ini.get("accountValue")
+        day_change = (_f(nl_now) - _f(nl_start)) if nl_now is not None and nl_start not in (None, 0) else None
         out_accounts.append({
             "account": "…" + num[-4:] if num else "?", "type": sa.get("type"),
             "netLiq": _f(bal.get("liquidationValue")), "cash": _f(bal.get("cashBalance")),
             "buyingPower": _f(bal.get("buyingPower") or bal.get("availableFunds")),
-            "dayPL": day, "positions": len(pos),
+            "dayPL": day, "dayChange": day_change, "positions": len(pos),
         })
         for p in pos:
             p["_account"] = "…" + num[-4:] if num else "?"
@@ -80,6 +84,8 @@ def snapshot(client) -> dict:
         if qty == 0:
             continue
         typ, sym = ins.get("assetType"), ins.get("symbol", "")
+        if typ == "CASH_EQUIVALENT":   # money-market sweep: cash, not market risk
+            continue
         row = {
             "account": p["_account"], "type": typ, "symbol": sym, "qty": qty,
             "avg": _f(p.get("averagePrice")), "value": _f(p.get("marketValue")),
@@ -144,14 +150,14 @@ def snapshot(client) -> dict:
 def demo() -> dict:
     """Sample positions for --demo."""
     rows = [
-        {"account": "…0000", "type": "OPTION", "symbol": "QQQ   261127C00640000", "tos": ".QQQ261127C640", "underlying": "QQQ",
+        {"account": "…1234", "type": "OPTION", "symbol": "QQQ   261127C00640000", "tos": ".QQQ261127C640", "underlying": "QQQ",
          "qty": 2, "avg": 3.85, "mark": 4.31, "value": 862, "dayPL": 140, "openPL": 92, "exp": "2026-11-27", "cp": "C",
          "strike": 640, "dte": 1, "delta": 82.4, "gamma": 5.3, "theta": -274, "vega": 37.4, "iv": 30.5, "breakeven": 643.85, "undPrice": 636.57},
-        {"account": "…0000", "type": "OPTION", "symbol": "QQQ   261204P00625000", "tos": ".QQQ261204P625", "underlying": "QQQ",
+        {"account": "…1234", "type": "OPTION", "symbol": "QQQ   261204P00625000", "tos": ".QQQ261204P625", "underlying": "QQQ",
          "qty": -1, "avg": 4.10, "mark": 3.20, "value": -320, "dayPL": 55, "openPL": 90, "exp": "2026-12-04", "cp": "P",
          "strike": 625, "dte": 8, "delta": 24.0, "gamma": -1.6, "theta": 31, "vega": -32.0, "iv": 33.0, "breakeven": 620.90, "undPrice": 636.57},
-        {"account": "…0000", "type": "EQUITY", "symbol": "SPY", "underlying": "SPY", "qty": 10, "avg": 580.0, "mark": 600.0,
-         "value": 6000, "dayPL": 25, "openPL": 200, "delta": 10, "gamma": 0, "theta": 0, "vega": 0, "undPrice": 600.0},
+        {"account": "…1234", "type": "EQUITY", "symbol": "MRVL", "underlying": "MRVL", "qty": 100, "avg": 121.5, "mark": 133.64,
+         "value": 13364, "dayPL": 210, "openPL": 1214, "delta": 100, "gamma": 0, "theta": 0, "vega": 0, "undPrice": 133.64},
     ]
     totals = {}
     for r in rows:
@@ -161,6 +167,6 @@ def demo() -> dict:
             t[k] += r[k]
     for t in totals.values():
         t["dollarDelta"] = t["delta"] * t["undPrice"]
-    return {"accounts": [{"account": "…0000", "type": "MARGIN", "netLiq": 48210.55, "cash": 12004.1, "buyingPower": 24008.2,
-                          "dayPL": 405, "positions": 3}],
+    return {"accounts": [{"account": "…1234", "type": "MARGIN", "netLiq": 48210.55, "cash": 12004.1, "buyingPower": 24008.2,
+                          "dayPL": 405, "dayChange": -310.0, "positions": 3}],
             "positions": rows, "totals": list(totals.values()), "demo": True}
